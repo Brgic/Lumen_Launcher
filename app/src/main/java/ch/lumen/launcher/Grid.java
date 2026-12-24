@@ -9,10 +9,12 @@ import java.util.List;
  */
 final class Grid {
     static final int DOCK = -1;
-    static final int APP = 0, CLOCK = 1;
+    static final int APP = 0, CLOCK = 1, FOLDER = 2, WIDGET = 3;
+    private static final String SEP = "\t";
 
     static final class Item {
-        final int kind;
+        int kind;
+        /** App: Schlüssel. Ordner: Name und Schlüssel, mit Tab getrennt. Widget: Nummer von Android. */
         String ref;
         int page, col, row, w, h;
 
@@ -24,6 +26,28 @@ final class Grid {
             this.row = row;
             this.w = w;
             this.h = h;
+        }
+
+        /** Nur Apps und Ordner dürfen in die Leiste. */
+        boolean dockable() {
+            return kind == APP || kind == FOLDER;
+        }
+
+        String folderName() {
+            return ref.split(SEP, -1)[0];
+        }
+
+        List<String> folderApps() {
+            String[] f = ref.split(SEP, -1);
+            List<String> out = new ArrayList<>();
+            for (int n = 1; n < f.length; n++) if (!f[n].isEmpty()) out.add(f[n]);
+            return out;
+        }
+
+        void folder(String name, List<String> apps) {
+            StringBuilder sb = new StringBuilder(name.replaceAll("\\s+", " ").trim());
+            for (String a : apps) sb.append(SEP).append(a);
+            ref = sb.toString();
         }
     }
 
@@ -69,6 +93,69 @@ final class Grid {
     /** Uhr über die ganze Breite. */
     Item addClock(int fromPage) {
         return place(new Item(CLOCK, "-", 0, 0, 0, cols, 2), fromPage);
+    }
+
+    Item addWidget(int id, int w, int h, int fromPage) {
+        return place(new Item(WIDGET, String.valueOf(id), 0, 0, 0,
+                limit(w, 1, cols), limit(h, 1, rows)), fromPage);
+    }
+
+    // ------------------------------------------------------------ Ordner
+
+    static boolean canMerge(Item dragged, Item target) {
+        if (dragged == null || target == null || dragged == target || dragged.kind != APP) return false;
+        if (target.kind == APP) return !target.ref.equals(dragged.ref);
+        return target.kind == FOLDER;
+    }
+
+    /** Legt eine App auf eine andere (neuer Ordner) oder in einen bestehenden Ordner. */
+    boolean merge(Item dragged, Item target, String newName) {
+        if (!canMerge(dragged, target)) return false;
+        List<String> in = target.kind == FOLDER ? target.folderApps() : new ArrayList<>();
+        if (target.kind == APP) in.add(target.ref);
+        if (!in.contains(dragged.ref)) in.add(dragged.ref);
+        target.folder(target.kind == FOLDER ? target.folderName() : newName, in);
+        target.kind = FOLDER;
+        items.remove(dragged);
+        return true;
+    }
+
+    /** Neuer Inhalt; mit nur einer App wird aus dem Ordner wieder eine normale Kachel. */
+    void setFolder(Item folder, List<String> apps) {
+        if (apps.isEmpty()) {
+            items.remove(folder);
+        } else if (apps.size() == 1) {
+            folder.kind = APP;
+            folder.ref = apps.get(0);
+        } else {
+            folder.folder(folder.folderName(), apps);
+        }
+    }
+
+    /** Nimmt eine App heraus und legt sie auf den nächsten freien Platz. */
+    Item takeOut(Item folder, String app, int page) {
+        List<String> in = folder.folderApps();
+        in.remove(app);
+        setFolder(folder, in);
+        return addApp(app, page);
+    }
+
+    void dissolve(Item folder, int page) {
+        List<String> in = folder.folderApps();
+        items.remove(folder);
+        for (String a : in) addApp(a, page);
+    }
+
+    /** Grösse eines Widgets; rückt nötigenfalls nach links oder oben. false = kein Platz. */
+    boolean setSize(Item i, int w, int h) {
+        if (w < 1 || h < 1 || w > cols || h > rows) return false;
+        int c = Math.min(i.col, cols - w), r = Math.min(i.row, rows - h);
+        if (!fits(i, i.page, c, r, w, h)) return false;
+        i.w = w;
+        i.h = h;
+        i.col = c;
+        i.row = r;
+        return true;
     }
 
     private Item place(Item i, int fromPage) {
@@ -133,8 +220,18 @@ final class Grid {
         return false;
     }
 
+    /** Ist dort Platz, oder lässt sich mit einer einzelnen Kachel tauschen? */
+    boolean canMove(Item i, int page, int col, int row) {
+        if (page == DOCK && !i.dockable()) return false;
+        if (fits(i, page, col, row, i.w, i.h)) return true;
+        Item o = at(page, col, row);
+        if (o == null || o == i || i.w != 1 || i.h != 1 || o.w != 1 || o.h != 1) return false;
+        return i.page != DOCK || o.dockable();
+    }
+
     /** Verschiebt; liegt dort eine einzelne App, tauschen beide den Platz. false = geht nicht. */
     boolean move(Item i, int page, int col, int row) {
+        if (!canMove(i, page, col, row)) return false;
         if (fits(i, page, col, row, i.w, i.h)) {
             i.page = page;
             i.col = col;
@@ -142,8 +239,6 @@ final class Grid {
             return true;
         }
         Item o = at(page, col, row);
-        if (o == null || o == i || i.w != 1 || i.h != 1 || o.w != 1 || o.h != 1) return false;
-        if (o.kind != APP && i.page == DOCK) return false;
         int p = i.page, c = i.col, r = i.row;
         i.page = o.page;
         i.col = o.col;
@@ -197,7 +292,10 @@ final class Grid {
             try {
                 Item i = new Item(Integer.parseInt(f[0]), f[6], Integer.parseInt(f[1]), Integer.parseInt(f[2]),
                         Integer.parseInt(f[3]), Integer.parseInt(f[4]), Integer.parseInt(f[5]));
-                if (i.kind != APP && i.kind != CLOCK) continue;
+                if (i.kind < APP || i.kind > WIDGET) continue;
+                if (i.kind == FOLDER && i.folderApps().isEmpty()) continue;
+                if (i.kind == WIDGET) Integer.parseInt(i.ref);
+                if (i.page == DOCK && !i.dockable()) continue;
                 if (i.w < 1 || i.h < 1 || i.page > 50) continue;
                 if (g.fits(null, i.page, i.col, i.row, i.w, i.h)) g.items.add(i);
             } catch (NumberFormatException ignored) {

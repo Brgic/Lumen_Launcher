@@ -20,9 +20,13 @@ Ruhiger Android-Startbildschirm mit Fokus auf Privatsphäre. Schwester von Lumen
 - App-Liste per Hochwischen: A–Z oder Kategorien (in den Einstellungen), Suche unten mit Tippfehler-Toleranz
 - Akzentfarbe, Symbolstil, Hintergrundbild mit einstellbarer Abdunkelung
 
+**Schritt 2 (fertig)**
+
+- Ordner: App kurz über eine andere halten und loslassen. Sofort loslassen tauscht die Plätze.
+- Widgets anderer Apps, Grösse im Raster einstellbar. Sie laufen in ihrer eigenen App; ob diese ins Internet darf, entscheidet deren Berechtigung.
+
 **Geplant**
 
-2. Widgets, Ordner, frei belegbare Gesten
 3. Apps verstecken, Start mit Fingerabdruck, Berechtigungs-Übersicht, Vertrauliches Profil
 4. Backup als Datei, Feinschliff
 

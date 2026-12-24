@@ -44,6 +44,42 @@ final class Menu {
         return this;
     }
 
+    interface Step {
+        /** Ändert um delta und gibt den neuen Wert zurück. */
+        int by(int delta);
+    }
+
+    /** Zeile mit − und +; das Menü bleibt dabei offen. */
+    Menu stepper(String label, Step step) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView name = Ui.text(ctx, 16, Ui.text, Ui.flex(480, 100));
+        name.setText(label);
+        name.setPadding(Ui.dp(14), 0, 0, 0);
+        row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView value = Ui.text(ctx, 16, Ui.primary, Ui.flex(650, 100));
+        value.setGravity(Gravity.CENTER);
+        value.setText(String.valueOf(step.by(0)));
+        for (int d = -1; d <= 1; d++) {
+            if (d == 0) {
+                row.addView(value, new LinearLayout.LayoutParams(Ui.dp(28), ViewGroup.LayoutParams.WRAP_CONTENT));
+                continue;
+            }
+            int delta = d;
+            TextView b = Ui.text(ctx, 22, Ui.text, Ui.flex(500, 100));
+            b.setText(d < 0 ? "−" : "+");
+            b.setContentDescription(label + (d < 0 ? " kleiner" : " grösser"));
+            b.setGravity(Gravity.CENTER);
+            b.setBackground(Ui.pressable(Ui.cardHighest, 16));
+            b.setOnClickListener(v -> value.setText(String.valueOf(step.by(delta))));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(48), Ui.dp(48));
+            lp.setMargins(Ui.dp(2), Ui.dp(4), Ui.dp(2), Ui.dp(4));
+            row.addView(b, lp);
+        }
+        box.addView(row);
+        return this;
+    }
+
     /** x/y in Fensterkoordinaten; das Menü bleibt immer ganz im Bild. */
     PopupWindow show(View parent, int x, int y) {
         int width = Ui.dp(236), m = Ui.dp(12);

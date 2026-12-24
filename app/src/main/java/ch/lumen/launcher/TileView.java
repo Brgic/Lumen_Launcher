@@ -8,6 +8,9 @@ import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.View;
 
+import java.util.Collections;
+import java.util.List;
+
 /** Eine Kachel: dunkle Fläche, einfarbiges Symbol, Name. In der Leiste ohne Fläche und Name. */
 final class TileView extends View {
     static final int HOME = 0, DOCK = 1, LIST = 2;
@@ -16,6 +19,9 @@ final class TileView extends View {
     private final int style;
     private final boolean label;
     private Apps.App app;
+    private String folder;
+    private List<Apps.App> inside = Collections.emptyList();
+    private final Paint back = new Paint(Paint.ANTI_ALIAS_FLAG);
     private CharSequence cut = "";
     private int cutWidth = -1;
     private boolean lit;
@@ -48,6 +54,19 @@ final class TileView extends View {
         invalidate();
     }
 
+    void bindFolder(String name, List<Apps.App> apps) {
+        folder = name;
+        inside = apps;
+        cutWidth = -1;
+        setContentDescription("Ordner " + name + ", " + apps.size() + " Apps");
+        invalidate();
+    }
+
+    /** false = App (noch) nicht vorhanden, Kachel bleibt unsichtbar. */
+    boolean known() {
+        return app != null || folder != null;
+    }
+
     Apps.App app() {
         return app;
     }
@@ -59,27 +78,48 @@ final class TileView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        if (app == null) return;
+        if (!known()) return;
         int w = getWidth(), h = getHeight();
-        Drawable icon = app.icon;
-        boolean text = label || icon == null;
+        boolean isFolder = folder != null;
+        Drawable icon = isFolder ? null : app.icon;
+        boolean picture = isFolder || icon != null;
+        boolean text = label || !picture;
         int is = Math.min(Ui.dp(style == DOCK ? 30 : 32), (int) (Math.min(w, h) * 0.6f));
         float line = tp.descent() - tp.ascent();
         int gap = Ui.dp(8);
-        float block = (icon != null ? is : 0) + (text ? line : 0) + (icon != null && text ? gap : 0);
+        float block = (picture ? is : 0) + (text ? line : 0) + (picture && text ? gap : 0);
         float y = (h - block) / 2f;
         if (icon != null) {
             icon.setBounds((w - is) / 2, (int) y, (w - is) / 2 + is, (int) y + is);
             icon.draw(c);
-            y += is + gap;
+        } else if (isFolder) {
+            drawFolder(c, w / 2f, y + is / 2f, is * 1.2f);
         }
+        if (picture) y += is + gap;
         if (text) {
             int room = w - Ui.dp(10);
             if (cutWidth != room) {
-                cut = TextUtils.ellipsize(app.label, tp, room, TextUtils.TruncateAt.END);
+                cut = TextUtils.ellipsize(isFolder ? folder : app.label, tp, room, TextUtils.TruncateAt.END);
                 cutWidth = room;
             }
             c.drawText(cut, 0, cut.length(), w / 2f, y - tp.ascent(), tp);
+        }
+    }
+
+    /** Vorschau der ersten vier Apps auf einer kleinen hellen Fläche. */
+    private void drawFolder(Canvas c, float cx, float cy, float size) {
+        float l = cx - size / 2, t = cy - size / 2;
+        back.setColor(Ui.withAlpha(Ui.text, 0x24));
+        c.drawRoundRect(l, t, l + size, t + size, size * 0.3f, size * 0.3f, back);
+        float cell = size * 0.42f, pad = size * 0.08f;
+        int mini = Math.round(cell * 0.72f);
+        for (int i = 0; i < Math.min(4, inside.size()); i++) {
+            Drawable d = inside.get(i).icon;
+            if (d == null) continue;
+            int x = Math.round(l + pad + (i % 2) * cell + (cell - mini) / 2);
+            int y = Math.round(t + pad + (i / 2) * cell + (cell - mini) / 2);
+            d.setBounds(x, y, x + mini, y + mini);
+            d.draw(c);
         }
     }
 }

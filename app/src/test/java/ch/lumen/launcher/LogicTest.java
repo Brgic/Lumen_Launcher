@@ -131,6 +131,64 @@ public class LogicTest {
     }
 
     @Test
+    public void foldersMergeSaveAndDissolve() {
+        Grid g = new Grid();
+        Grid.Item a = g.addApp("a/x#0", 0), b = g.addApp("b/x#0", 0), c = g.addApp("c/x#0", 0);
+        assertFalse(g.merge(a, a, "Nein"));
+        assertTrue(g.merge(a, b, "Smart  Home\t\n1"));
+        assertEquals(Grid.FOLDER, b.kind);
+        assertEquals("Smart Home 1", b.folderName());
+        assertEquals(java.util.Arrays.asList("b/x#0", "a/x#0"), b.folderApps());
+        assertEquals(2, g.items.size());
+        assertTrue(g.merge(c, b, "egal"));
+        assertEquals("Smart Home 1", b.folderName());
+        assertFalse(Grid.canMerge(b, c));              // Ordner nicht in Ordner
+        assertTrue(g.move(b, Grid.DOCK, 0, 0));
+        assertEquals(g.save(), Grid.parse(g.save()).save());
+        assertEquals(3, Grid.parse(g.save()).items.get(0).folderApps().size());
+        g.takeOut(b, "a/x#0", 0);
+        assertEquals(2, b.folderApps().size());
+        g.takeOut(b, "b/x#0", 0);
+        assertEquals(Grid.APP, b.kind);                // einzelne App: kein Ordner mehr
+        assertEquals("c/x#0", b.ref);
+        assertEquals(3, g.items.size());
+    }
+
+    @Test
+    public void dissolveKeepsAllApps() {
+        Grid g = new Grid();
+        g.addApp("a", 0);
+        Grid.Item b = g.addApp("b", 0);
+        g.merge(g.items.get(0), b, "O");
+        g.dissolve(b, 0);
+        assertTrue(g.contains("a") && g.contains("b"));
+        assertEquals(2, g.items.size());
+    }
+
+    @Test
+    public void widgetsStayInsideAndOutOfDock() {
+        Grid g = new Grid();
+        Grid.Item w = g.addWidget(7, 9, 1, 0);         // zu breit gemeldet
+        assertEquals(4, w.w);
+        assertTrue(g.setSize(w, 1, 1));
+        assertFalse(g.move(w, Grid.DOCK, 0, 0));
+        Grid.Item d = g.addDock("d");
+        assertFalse(g.move(d, w.page, w.col, w.row));  // Tausch würde Widget in die Leiste legen
+        assertEquals(Grid.DOCK, d.page);
+        assertTrue(g.move(w, 0, 3, 5));
+        assertTrue(g.setSize(w, 3, 2));                // rückt nach links oben
+        assertEquals(1, w.col);
+        assertEquals(4, w.row);
+        assertFalse(g.setSize(w, 5, 2));
+        assertFalse(g.setSize(w, 0, 2));
+        g.addApp("a", 0);
+        g.resize(3, 4, 3);
+        for (Grid.Item i : g.items) assertTrue(g.fits(i, i.page, i.col, i.row, i.w, i.h));
+        assertEquals(g.save(), Grid.parse(g.save()).save());
+        assertEquals(0, Grid.parse("2 4 6 4\n3 0 0 0 1 1 kaputt\n3 -1 0 0 1 1 5\n2 0 0 0 1 1 leer\n").items.size());
+    }
+
+    @Test
     public void damagedDataIsSkipped() {
         Grid g = Grid.parse("1\nMüll\n0 0 0 0 1 1 a\n0 0 0 0 1 1 doppelt\n0 0 9 0 1 1 daneben\n0 -5 0 0 1 1 x\n0 0 a b c d e\n7 0 1 1 1 1 z\n");
         assertEquals(1, g.items.size());

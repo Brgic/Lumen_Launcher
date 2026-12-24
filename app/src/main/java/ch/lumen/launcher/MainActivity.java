@@ -4,6 +4,7 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.ActivityOptions;
 import android.app.role.RoleManager;
+import android.appwidget.AppWidgetProviderInfo;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.LauncherApps;
@@ -19,18 +20,21 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.PopupWindow;
 import android.widget.Toast;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Startbildschirm: Seiten, Leiste und App-Liste. */
-public final class MainActivity extends Activity implements HomeView.Host, DrawerView.Host {
+public final class MainActivity extends Activity implements HomeView.Host, DrawerView.Host, FolderView.Host {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Runnable reload = this::load;
@@ -42,6 +46,10 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
     private HomeView home;
     private DrawerView drawer;
     private PopupWindow popup;
+    private Widgets widgets;
+    private FolderView folder;
+    private WidgetPicker picker;
+    private int insetTop, insetBottom;
 
     private float progress;      // 0 = zu, 1 = App-Liste ganz offen
     private boolean open;
@@ -93,6 +101,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
         look = prefs.look();
         Ui.setup(this, prefs.accent());
         apps = new Apps(this);
+        widgets = new Widgets(this, this::placeWidget);
 
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
@@ -122,7 +131,10 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
                 bottom = in.getStableInsetBottom();
                 ime = in.getSystemWindowInsetBottom();
             }
+            insetTop = top;
+            insetBottom = bottom;
             home.insets(top, bottom);
+            if (picker != null) picker.setPadding(0, top, 0, bottom);
             drawer.setPadding(0, top, 0, Math.max(bottom, ime));
             return in;
         });
@@ -141,6 +153,18 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        widgets.listen(true);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        widgets.result(request, result);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         if (!look.equals(prefs.look())) {
@@ -153,7 +177,9 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
     @Override
     protected void onStop() {
         super.onStop();
+        widgets.listen(false);
         dismissPopup();
+        closeFolder();
         slide(false, false); // nach dem Öffnen einer App wieder auf der Startseite landen
     }
 
@@ -162,6 +188,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         dismissPopup();
+        if (closeOverlay()) return;
         if (open || progress > 0) slide(false, true);
         else home.scrollTo(0);
     }
@@ -169,6 +196,8 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        if (picker != null && picker.back()) return;
+        if (closeOverlay()) return;
         if (open) slide(false, true);
         else if (!isDefault()) super.onBackPressed();
         else home.scrollTo(0);
@@ -202,6 +231,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
                 if (seq != loadSeq || isDestroyed()) return;
                 home.rebind();
                 drawer.refresh();
+                if (folder != null) folder.refresh();
             });
         });
     }
@@ -209,6 +239,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
     private void fillGrid() {
         if (gridReady) {
             if (prune(home.grid())) {
+                closeFolder();
                 save();
                 home.show(home.grid(), prefs.labels());
             } else {
@@ -225,6 +256,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
         boolean changed = saved == null | prune(g) | !before.equals(g.save());
         home.show(g, prefs.labels());
         if (changed) save();
+        widgets.dropOrphans(g);
         if (saved == null && !isDefault()) askDefault();
     }
 
@@ -235,6 +267,14 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
             Grid.Item i = it.next();
             if (i.kind == Grid.APP && apps.find(i.ref) == null && apps.gone(i.ref)) {
                 it.remove();
+                changed = true;
+            }
+        }
+        for (Grid.Item i : new ArrayList<>(g.items)) {
+            if (i.kind != Grid.FOLDER) continue;
+            List<String> in = i.folderApps();
+            if (in.removeIf(k -> apps.find(k) == null && apps.gone(k))) {
+                g.setFolder(i, in);
                 changed = true;
             }
         }
@@ -370,6 +410,33 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
             popup(new Menu(this, "Uhr").add("Uhr entfernen", () -> remove(i)), v, x, y);
             return;
         }
+        if (i.kind == Grid.FOLDER) {
+            popup(new Menu(this, i.folderName())
+                    .add("Umbenennen", () -> rename(i))
+                    .add("Apps auswählen", () -> chooseApps(i))
+                    .add("Ordner auflösen", () -> {
+                        home.grid().dissolve(i, home.page());
+                        rebuild();
+                    }), v, x, y);
+            return;
+        }
+        if (i.kind == Grid.WIDGET) {
+            Menu m = new Menu(this, widgets.label(i));
+            m.stepper("Breite", d -> {
+                resize(i, i.w + d, i.h);
+                return i.w;
+            }).stepper("Höhe", d -> {
+                resize(i, i.w, i.h + d);
+                return i.h;
+            });
+            if (widgets.canConfigure(i)) m.add("Einrichten", () -> widgets.configure(i));
+            m.add("Widget entfernen", () -> {
+                widgets.delete(i);
+                remove(i);
+            });
+            popup(m, v, x, y);
+            return;
+        }
         Apps.App a = apps.find(i.ref);
         if (a == null) return;
         popup(new Menu(this, a.label)
@@ -381,6 +448,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
     @Override
     public void emptyMenu(int x, int y) {
         Menu m = new Menu(this, null)
+                .add("Widget hinzufügen", this::pickWidget)
                 .add("Hintergrundbild", () -> start(Intent.createChooser(
                         new Intent(Intent.ACTION_SET_WALLPAPER), "Hintergrundbild")));
         boolean clock = false;
@@ -435,5 +503,183 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
                 })
                 .setNegativeButton("Abbrechen", null)
                 .show();
+    }
+
+    // ------------------------------------------------------------ Ordner
+
+    private void rebuild() {
+        home.grid().closeEmptyPages();
+        save();
+        home.show(home.grid(), prefs.labels());
+    }
+
+    /** Name nach der gemeinsamen Kategorie, sonst schlicht „Ordner“. */
+    @Override
+    public String folderName(Grid.Item a, Grid.Item b) {
+        Apps.App x = apps.find(a.ref), y = apps.find(b.ref);
+        boolean same = x != null && y != null && x.category == y.category && x.category != Categories.OTHER;
+        return same ? Categories.NAMES[x.category] : "Ordner";
+    }
+
+    @Override
+    public void openFolder(Grid.Item i) {
+        closeFolder();
+        List<Apps.App> in = new ArrayList<>();
+        for (String k : i.folderApps()) {
+            Apps.App a = apps.find(k);
+            if (a != null) in.add(a);
+        }
+        folder = new FolderView(this, this, i, in);
+        root.addView(folder, new FrameLayout.LayoutParams(-1, -1));
+        home.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        folder.setAlpha(0);
+        folder.animate().alpha(1).setDuration(140).start();
+    }
+
+    @Override
+    public void closeFolder() {
+        if (folder == null) return;
+        root.removeView(folder);
+        folder = null;
+        home.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+    }
+
+    private boolean closeOverlay() {
+        boolean any = folder != null || picker != null;
+        closeFolder();
+        closePicker();
+        return any;
+    }
+
+    @Override
+    public void folderAppMenu(Grid.Item i, Apps.App a, View v) {
+        int[] at = new int[2];
+        v.getLocationInWindow(at);
+        popup(new Menu(this, a.label)
+                .add("Aus dem Ordner nehmen", () -> {
+                    closeFolder();
+                    String key = a.key; // gespeicherter Schlüssel kann nach einem Update älter sein
+                    for (String k : i.folderApps()) if (apps.find(k) == a) key = k;
+                    Grid.Item now = home.grid().takeOut(i, key, home.page());
+                    rebuild();
+                    home.post(() -> home.scrollTo(now.page));
+                })
+                .add("App-Info", () -> apps.info(a))
+                .add("Deinstallieren …", () -> start(Apps.uninstall(a))), v, at[0] + v.getWidth() / 2, at[1]);
+    }
+
+    @Override
+    public void rename(Grid.Item i) {
+        EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setText(i.folderName());
+        e.setSelectAllOnFocus(true);
+        e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        FrameLayout pad = new FrameLayout(this);
+        pad.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+        pad.addView(e);
+        new Dialogs(this)
+                .setTitle("Ordner umbenennen")
+                .setView(pad)
+                .setPositiveButton("Speichern", (d, w) -> {
+                    String name = e.getText().toString().trim();
+                    if (name.isEmpty()) return;
+                    i.folder(name, i.folderApps());
+                    closeFolder();
+                    rebuild();
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    @Override
+    public void chooseApps(Grid.Item i) {
+        List<Apps.App> all = new ArrayList<>(apps.all());
+        List<String> now = i.folderApps();
+        List<Apps.App> inside = new ArrayList<>();
+        for (String k : now) inside.add(apps.find(k));
+        all.sort((x, y) -> Boolean.compare(inside.contains(y), inside.contains(x))); // gewählte zuoberst, sonst A–Z
+        String[] names = new String[all.size()];
+        boolean[] on = new boolean[all.size()];
+        for (int n = 0; n < names.length; n++) {
+            names[n] = all.get(n).label;
+            on[n] = inside.contains(all.get(n));
+        }
+        new Dialogs(this)
+                .setTitle(i.folderName())
+                .setMultiChoiceItems(names, on, (d, n, v) -> on[n] = v)
+                .setPositiveButton("Fertig", (d, w) -> {
+                    List<String> out = new ArrayList<>();
+                    for (int k = 0; k < now.size(); k++) { // Reihenfolge behalten, gerade nicht ladbare Apps auch
+                        int at = all.indexOf(inside.get(k));
+                        if (at < 0 || on[at]) out.add(now.get(k));
+                    }
+                    for (int n = 0; n < names.length; n++) {
+                        if (on[n] && !inside.contains(all.get(n))) out.add(all.get(n).key);
+                    }
+                    if (out.isEmpty()) {
+                        Toast.makeText(this, "Keine App gewählt, Ordner bleibt unverändert", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    closeFolder();
+                    home.grid().setFolder(i, out);
+                    rebuild();
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    // ------------------------------------------------------------ Widgets
+
+    private void pickWidget() {
+        closeOverlay();
+        picker = new WidgetPicker(this, widgets, worker, info -> {
+            closePicker();
+            widgets.add(info);
+        }, this::closePicker);
+        picker.setPadding(0, insetTop, 0, insetBottom);
+        root.addView(picker, new FrameLayout.LayoutParams(-1, -1));
+        home.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    }
+
+    private void closePicker() {
+        if (picker == null) return;
+        root.removeView(picker);
+        picker = null;
+        home.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+    }
+
+    private void placeWidget(int id, AppWidgetProviderInfo info) {
+        int[] span = widgets.span(info, home.cellSize());
+        Grid.Item i = home.grid().addWidget(id, span[0], span[1], home.page());
+        rebuild();
+        home.post(() -> home.scrollTo(i.page));
+    }
+
+    private void resize(Grid.Item i, int w, int h) {
+        if (w == i.w && h == i.h) return;
+        if (w < 1 || h < 1) return;
+        if (!home.grid().setSize(i, w, h)) {
+            Toast.makeText(this, "Kein Platz, zuerst Kacheln daneben verschieben", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        save();
+        home.requestLayout();
+    }
+
+    @Override
+    public View widget(Grid.Item i) {
+        return widgets.view(i);
+    }
+
+    @Override
+    public void widgetSize(Grid.Item i, View v, int w, int h) {
+        widgets.sized(v, w, h);
+    }
+
+    /** Grösse einer Widget-Vorgabe im aktuellen Raster, für die Auswahl. */
+    String spanText(AppWidgetProviderInfo info) {
+        int[] s = widgets.span(info, home.cellSize());
+        return String.format(Locale.ROOT, "%d × %d", Math.min(s[0], home.grid().cols), Math.min(s[1], home.grid().rows));
     }
 }

@@ -17,7 +17,9 @@ import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.DecelerateInterpolator;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -28,6 +30,10 @@ final class HomeView extends ViewGroup {
     interface Host {
         void open(Apps.App a, View from);
         void openClock(View from);
+        void openFolder(Grid.Item i);
+        String folderName(Grid.Item a, Grid.Item b);
+        View widget(Grid.Item i);
+        void widgetSize(Grid.Item i, View v, int w, int h);
         void itemMenu(Grid.Item i, View v, int x, int y);
         void emptyMenu(int x, int y);
         void gridChanged();
@@ -36,7 +42,8 @@ final class HomeView extends ViewGroup {
         void openDrawer();
     }
 
-    private static final int IDLE = 0, PAGING = 1, DRAWER = 2, IGNORE = 3, LIFTED = 4, DRAGGING = 5;
+    private static final int IDLE = 0, PAGING = 1, DRAWER = 2, IGNORE = 3, LIFTED = 4, DRAGGING = 5, CHILD = 6;
+    private static final long MERGE_DELAY = 450;
 
     private final Host host;
     private final Apps apps;
@@ -64,6 +71,9 @@ final class HomeView extends ViewGroup {
     private float grabX, grabY;
     private int targetPage, targetCol = -1, targetRow;
     private int edge;
+    private Grid.Item hover;       // App oder Ordner unter dem Finger
+    private boolean merging;       // lange genug darüber: Loslassen legt in den Ordner
+    private final Runnable mergeReady = this::onMergeReady;
     private final Runnable flip = this::flipPage;
 
     HomeView(Context c, Host host, Apps apps) {
@@ -119,9 +129,17 @@ final class HomeView extends ViewGroup {
     }
 
     private void bind(TileView t, Grid.Item i) {
-        Apps.App a = apps.find(i.ref);
-        t.bind(a);
-        t.setVisibility(a == null ? INVISIBLE : VISIBLE);
+        if (i.kind == Grid.FOLDER) {
+            List<Apps.App> in = new ArrayList<>();
+            for (String k : i.folderApps()) {
+                Apps.App a = apps.find(k);
+                if (a != null) in.add(a);
+            }
+            t.bindFolder(i.folderName(), in);
+        } else {
+            t.bind(apps.find(i.ref));
+        }
+        t.setVisibility(t.known() ? VISIBLE : INVISIBLE);
     }
 
     private void addViewFor(Grid.Item i) {
@@ -129,16 +147,24 @@ final class HomeView extends ViewGroup {
         if (i.kind == Grid.CLOCK) {
             v = new ClockView(getContext());
             v.setOnClickListener(x -> host.openClock(x));
+        } else if (i.kind == Grid.WIDGET) {
+            v = host.widget(i); // wird wiederverwendet, darum Reste vom Verschieben zurücksetzen
+            v.animate().setListener(null).cancel();
+            v.setScaleX(1);
+            v.setScaleY(1);
+            v.setAlpha(1);
+            v.setElevation(0);
         } else {
             TileView t = new TileView(getContext(), i.page == Grid.DOCK ? TileView.DOCK : TileView.HOME, labels);
             bind(t, i);
             t.setOnClickListener(x -> {
-                if (t.app() != null) host.open(t.app(), t);
+                if (i.kind == Grid.FOLDER) host.openFolder(i);
+                else if (t.app() != null) host.open(t.app(), t);
             });
             v = t;
         }
-        // Für TalkBack: Menü auch ohne Wischgesten erreichbar
-        v.setAccessibilityDelegate(new AccessibilityDelegate() {
+        // Für TalkBack: Menü auch ohne Wischgesten erreichbar (Widgets bringen eigene Elemente mit)
+        if (i.kind != Grid.WIDGET) v.setAccessibilityDelegate(new AccessibilityDelegate() {
             @Override
             public void onInitializeAccessibilityNodeInfo(View h, AccessibilityNodeInfo n) {
                 super.onInitializeAccessibilityNodeInfo(h, n);
@@ -165,6 +191,11 @@ final class HomeView extends ViewGroup {
     }
 
     // ------------------------------------------------------------ Masse
+
+    /** Breite und Höhe eines Rasterfelds in Pixeln. */
+    float[] cellSize() {
+        return new float[]{(getWidth() - 2f * side()) / grid.cols, (gridBottom() - gridTop()) / (float) grid.rows};
+    }
 
     private int side() {
         return Ui.dp(14);
@@ -222,6 +253,7 @@ final class HomeView extends ViewGroup {
         v.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
         int x = Math.round(rect.left), y = Math.round(rect.top);
         v.layout(x, y, x + w, y + h);
+        if (i.kind == Grid.WIDGET && w > 0 && h > 0) host.widgetSize(i, v, w, h);
     }
 
     /** Beim Blättern werden die Kacheln nur verschoben, nicht neu berechnet. */
@@ -236,7 +268,7 @@ final class HomeView extends ViewGroup {
             v.setTranslationY(0);
             // Nicht sichtbare Seiten aus Zeichnen und TalkBack heraushalten
             boolean near = Math.abs(x) < w || w == 0;
-            boolean known = !(v instanceof TileView) || ((TileView) v).app() != null;
+            boolean known = !(v instanceof TileView) || ((TileView) v).known();
             v.setVisibility(near && known ? VISIBLE : INVISIBLE);
         }
         invalidate();
@@ -270,7 +302,8 @@ final class HomeView extends ViewGroup {
         if (mode == DRAGGING && targetCol >= 0) {
             cell(targetPage, targetCol, targetRow, lifted.w, lifted.h, rect);
             if (targetPage != Grid.DOCK) rect.offset(targetPage * (float) getWidth() - offset, 0);
-            paint.setColor(Ui.withAlpha(Ui.primary, 0x33));
+            if (merging) rect.inset(-Ui.dp(4), -Ui.dp(4)); // Ordner: grösser und kräftiger
+            paint.setColor(Ui.withAlpha(Ui.primary, merging ? 0x80 : 0x33));
             c.drawRoundRect(rect, Ui.dp(22), Ui.dp(22), paint);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Ui.dp(2));
@@ -386,6 +419,10 @@ final class HomeView extends ViewGroup {
         float dx = lastX - downX, dy = lastY - downY;
         if (mode == IDLE && Math.hypot(dx, dy) > slop) {
             removeCallbacks(longPress);
+            if (Math.abs(dy) >= Math.abs(dx) && widgetScrolls(dy < 0 ? 1 : -1)) {
+                mode = CHILD; // Liste in einem Widget selbst scrollen lassen
+                return;
+            }
             claimed = true;
             if (Math.abs(dx) > Math.abs(dy)) startPaging();
             else if (dy < 0) {
@@ -416,6 +453,30 @@ final class HomeView extends ViewGroup {
                 drag();
                 break;
         }
+    }
+
+    /** Liegt unter dem Finger ein Widget, das in diese Richtung noch scrollen kann? */
+    private boolean widgetScrolls(int direction) {
+        for (Map.Entry<Grid.Item, View> e : views.entrySet()) {
+            View v = e.getValue();
+            if (e.getKey().kind != Grid.WIDGET || v.getVisibility() != VISIBLE) continue;
+            float x = downX - v.getX(), y = downY - v.getY();
+            if (x >= 0 && y >= 0 && x < v.getWidth() && y < v.getHeight()) return scrolls(v, x, y, direction);
+        }
+        return false;
+    }
+
+    private static boolean scrolls(View v, float x, float y, int direction) {
+        if (v.canScrollVertically(direction)) return true;
+        if (!(v instanceof ViewGroup)) return false;
+        ViewGroup g = (ViewGroup) v;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            float cx = x + g.getScrollX() - c.getX(), cy = y + g.getScrollY() - c.getY();
+            if (c.getVisibility() == VISIBLE && cx >= 0 && cy >= 0 && cx < c.getWidth() && cy < c.getHeight()
+                    && scrolls(c, cx, cy, direction)) return true;
+        }
+        return false;
     }
 
     private void settle(float vx) {
@@ -507,7 +568,7 @@ final class HomeView extends ViewGroup {
         float cx = lastX - grabX + liftedView.getWidth() / 2f, cy = lastY - grabY + liftedView.getHeight() / 2f;
         float width = getWidth() - 2f * side();
         int page, col, row;
-        if (cy > dockTop() - Ui.dp(12) && lifted.w == 1 && lifted.h == 1) {
+        if (cy > dockTop() - Ui.dp(12) && lifted.w == 1 && lifted.h == 1 && lifted.dockable()) {
             page = Grid.DOCK;
             col = (int) ((cx - side()) / (width / grid.dockSlots));
             col = Math.max(0, Math.min(grid.dockSlots - 1, col));
@@ -520,10 +581,14 @@ final class HomeView extends ViewGroup {
             col = Math.max(0, Math.min(grid.cols - lifted.w, col));
             row = Math.max(0, Math.min(grid.rows - lifted.h, row));
         }
-        boolean ok = grid.fits(lifted, page, col, row, lifted.w, lifted.h);
-        if (!ok) {
-            Grid.Item o = grid.at(page, col, row);
-            ok = o != null && lifted.w == 1 && lifted.h == 1 && o.w == 1 && o.h == 1;
+        boolean ok = grid.canMove(lifted, page, col, row);
+        Grid.Item under = grid.at(page, col, row);
+        if (!Grid.canMerge(lifted, under)) under = null;
+        if (under != hover) {
+            removeCallbacks(mergeReady);
+            hover = under;
+            merging = false;
+            if (under != null) postDelayed(mergeReady, MERGE_DELAY);
         }
         targetPage = page;
         targetCol = ok ? col : -1;
@@ -531,8 +596,19 @@ final class HomeView extends ViewGroup {
         invalidate();
     }
 
+    private void onMergeReady() {
+        if (mode != DRAGGING || hover == null) return;
+        merging = true;
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        invalidate();
+    }
+
     private void drop(boolean apply) {
         removeCallbacks(flip);
+        removeCallbacks(mergeReady);
+        Grid.Item into = merging ? hover : null;
+        hover = null;
+        merging = false;
         edge = 0;
         Grid.Item i = lifted;
         View v = liftedView;
@@ -540,7 +616,13 @@ final class HomeView extends ViewGroup {
         lifted = null;
         liftedView = null;
         float x = v.getX(), y = v.getY();
-        boolean changed = apply && targetCol >= 0 && grid.move(i, targetPage, targetCol, targetRow);
+        boolean changed;
+        if (apply && into != null) {
+            changed = grid.merge(i, into, host.folderName(into, i));
+            if (changed) i = into; // ab hier zählt der Ordner
+        } else {
+            changed = apply && targetCol >= 0 && grid.move(i, targetPage, targetCol, targetRow);
+        }
         targetCol = -1;
         if (changed) {
             int page = page(), before = grid.pages();
@@ -566,10 +648,10 @@ final class HomeView extends ViewGroup {
         if (anim != null && anim.isRunning()) anim.end();
         scrollTo(page());
         v.setElevation(0);
-        float home = i.page == Grid.DOCK ? 0 : i.page * (float) getWidth() - offset;
+        float back = i.page == Grid.DOCK ? 0 : i.page * (float) getWidth() - offset;
         v.setTranslationX(x - v.getLeft());
         v.setTranslationY(y - v.getTop());
-        v.animate().translationX(home).translationY(0).scaleX(1).scaleY(1).setDuration(180)
+        v.animate().translationX(back).translationY(0).scaleX(1).scaleY(1).setDuration(180)
                 .setListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(Animator a) {
