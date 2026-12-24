@@ -27,20 +27,19 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** Alle Apps: A–Z oder nach Kategorien, mit Suchfeld unten in Daumennähe. */
+/** Alle Apps: A–Z oder nach Kategorien (Einstellungen), mit Suchfeld unten in Daumennähe. */
 final class DrawerView extends LinearLayout {
     interface Host {
         void open(Apps.App a, View from);
         void appMenu(Apps.App a, View v);
         void drawerDrag(float dy);
         void drawerRelease(float velocity);
-        void modeChanged(boolean byCategory);
     }
 
     private static final int COLS = 4;
 
     private final Host host;
-    private final TextView az, cat, empty;
+    private final TextView empty;
     private final ListView list;
     private final Letters letters;
     private final EditText search;
@@ -48,7 +47,7 @@ final class DrawerView extends LinearLayout {
     private final int slop;
 
     private List<Apps.App> apps = new ArrayList<>();
-    private boolean byCategory;
+    private final boolean byCategory;
 
     private float downX, downY;
     private boolean claimed, decided;
@@ -62,17 +61,6 @@ final class DrawerView extends LinearLayout {
         setOrientation(VERTICAL);
         setBackgroundColor(Ui.withAlpha(Ui.bg, 0xF2));
 
-        LinearLayout tabs = new LinearLayout(c);
-        tabs.setPadding(Ui.dp(4), Ui.dp(4), Ui.dp(4), Ui.dp(4));
-        tabs.setBackground(Ui.round(Ui.card, 24));
-        az = tab("A–Z", false);
-        cat = tab("Kategorien", true);
-        tabs.addView(az, new LayoutParams(0, Ui.dp(40), 1));
-        tabs.addView(cat, new LayoutParams(0, Ui.dp(40), 1));
-        LayoutParams tl = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        tl.setMargins(Ui.dp(18), Ui.dp(12), Ui.dp(18), Ui.dp(8));
-        addView(tabs, tl);
-
         FrameLayout middle = new FrameLayout(c);
         list = new ListView(c);
         list.setDivider(null);
@@ -80,7 +68,7 @@ final class DrawerView extends LinearLayout {
         list.setVerticalScrollBarEnabled(false);
         list.setOverScrollMode(OVER_SCROLL_NEVER);
         list.setClipToPadding(false);
-        list.setPadding(Ui.dp(14), 0, Ui.dp(24), Ui.dp(12));
+        list.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(24), Ui.dp(12));
         list.setAdapter(rows);
         list.setItemsCanFocus(true);
         middle.addView(list, new FrameLayout.LayoutParams(-1, -1));
@@ -130,31 +118,6 @@ final class DrawerView extends LinearLayout {
             if (best != null) host.open(best, search);
             return true;
         });
-        styleTabs();
-    }
-
-    private TextView tab(String s, boolean category) {
-        TextView t = Ui.text(getContext(), 14, Ui.textDim, Ui.flex(600, 100));
-        t.setText(s);
-        t.setGravity(Gravity.CENTER);
-        t.setOnClickListener(v -> {
-            if (byCategory == category) return;
-            byCategory = category;
-            host.modeChanged(category);
-            styleTabs();
-            build();
-            list.setSelection(0);
-        });
-        return t;
-    }
-
-    private void styleTabs() {
-        for (TextView t : new TextView[]{az, cat}) {
-            boolean on = (t == cat) == byCategory;
-            t.setBackground(Ui.pressable(on ? Ui.primaryC : 0, 20));
-            t.setTextColor(on ? Ui.onPrimaryC : Ui.textDim);
-            t.setSelected(on);
-        }
     }
 
     void setApps(List<Apps.App> a) {
@@ -208,16 +171,16 @@ final class DrawerView extends LinearLayout {
                 section(out, in);
             }
         } else {
-            // Buchstaben der Reihe nach sammeln, Zeichen und Zahlen zuoberst
-            for (char c = '@'; c <= 'Z'; c++) {
-                String l = c == '@' ? "#" : String.valueOf(c);
-                List<Apps.App> in = new ArrayList<>();
-                for (Apps.App a : apps) if (letter(a).equals(l)) in.add(a);
-                if (in.isEmpty()) continue;
-                index.add(l);
-                at.add(out.size());
-                out.add(l);
-                section(out, in);
+            // Durchgehendes Raster; Zeichen und Zahlen zuoberst
+            List<Apps.App> sorted = new ArrayList<>(apps);
+            Collections.sort(sorted, (x, y) -> letter(x).compareTo(letter(y))); // stabil: „#“ vor „A“
+            section(out, sorted);
+            for (int i = 0; i < sorted.size(); i++) {
+                String l = letter(sorted.get(i));
+                if (index.isEmpty() || !index.get(index.size() - 1).equals(l)) {
+                    index.add(l);
+                    at.add(i / COLS);
+                }
             }
         }
         rows.set(out, !q.isEmpty());

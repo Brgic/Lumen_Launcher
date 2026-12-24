@@ -12,11 +12,12 @@ Ruhiger Android-Startbildschirm mit Fokus auf Privatsphäre. Schwester von Lumen
 
 ## Stand
 
-**Schritt 1 (fertig programmiert, noch nicht auf einem Gerät getestet)**
+**Schritt 1 (fertig)**
 
 - Mehrere Startseiten mit dunklen Kacheln, einfarbige Symbole mit Namen, Uhr, feste Leiste
 - Kacheln verschieben und tauschen: lange drücken und ziehen
-- App-Liste per Hochwischen: A–Z oder Kategorien, Suche unten mit Tippfehler-Toleranz
+- Raster einstellbar: 3–6 Spalten, 4–8 Zeilen, 3–6 Plätze in der Leiste
+- App-Liste per Hochwischen: A–Z oder Kategorien (in den Einstellungen), Suche unten mit Tippfehler-Toleranz
 - Akzentfarbe, Symbolstil, Hintergrundbild mit einstellbarer Abdunkelung
 
 **Geplant**

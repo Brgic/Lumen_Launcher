@@ -30,7 +30,7 @@ final class ClockView extends LinearLayout {
         setBackground(Ui.pressable(0, 28));
         time = Ui.text(c, 72, Ui.text, Ui.flex(300, 110));
         date = Ui.text(c, 16, Ui.primary, Ui.flex(520, 100));
-        addView(time);
+        addView(time, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(6);
         addView(date, lp);

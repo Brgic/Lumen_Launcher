@@ -40,6 +40,18 @@ final class Prefs {
     int dim() { return sp.getInt("dim", 60); }
     void dim(int v) { sp.edit().putInt("dim", v).apply(); }
 
+    /** Spalten, Zeilen und Plätze in der Leiste; Auswahl in den Einstellungen. */
+    static final int[] COLS = {3, 4, 5, 6}, ROWS = {4, 5, 6, 7, 8}, DOCK = {3, 4, 5, 6};
+
+    int cols() { return sp.getInt("cols", 4); }
+    void cols(int v) { sp.edit().putInt("cols", v).apply(); }
+
+    int rows() { return sp.getInt("rows", 6); }
+    void rows(int v) { sp.edit().putInt("rows", v).apply(); }
+
+    int dock() { return sp.getInt("dock", 4); }
+    void dock(int v) { sp.edit().putInt("dock", v).apply(); }
+
     boolean byCategory() { return sp.getBoolean("by_category", false); }
     void byCategory(boolean v) { sp.edit().putBoolean("by_category", v).apply(); }
 
@@ -62,6 +74,7 @@ final class Prefs {
 
     /** Ändert sich, sobald etwas am Aussehen geändert wurde. */
     String look() {
-        return accent() + "/" + icons() + "/" + labels() + "/" + wallpaper() + "/" + dim();
+        return accent() + "/" + icons() + "/" + labels() + "/" + wallpaper() + "/" + dim()
+                + "/" + cols() + "/" + rows() + "/" + dock() + "/" + byCategory();
     }
 }

@@ -70,7 +70,7 @@ public class LogicTest {
     @Test
     public void dockIsLimited() {
         Grid g = new Grid();
-        for (int i = 0; i < Grid.DOCK_SLOTS; i++) assertNotNull(g.addDock("d" + i));
+        for (int i = 0; i < g.dockSlots; i++) assertNotNull(g.addDock("d" + i));
         assertNull(g.addDock("zu viel"));
     }
 
@@ -91,6 +91,43 @@ public class LogicTest {
         g.addApp("com.x/com.x.Main#0", 0);
         g.addDock("com.y/.Main#10");
         assertEquals(g.save(), Grid.parse(g.save()).save());
+    }
+
+    @Test
+    public void resizeLosesNothingAndNeverOverlaps() {
+        for (int c : Prefs.COLS) for (int r : Prefs.ROWS) for (int d : Prefs.DOCK) {
+            Grid g = new Grid();
+            g.addClock(0);
+            for (int i = 0; i < 40; i++) g.addApp("a" + i, 0);
+            for (int i = 0; i < 4; i++) g.addDock("d" + i);
+            g.resize(c, r, d);
+            assertEquals(45, g.items.size());
+            assertEquals(c, g.items.get(0).w);
+            for (Grid.Item i : g.items) assertTrue(g.fits(i, i.page, i.col, i.row, i.w, i.h));
+            // Laden prüft jede Zeile erneut auf Überlappung
+            assertEquals(g.save(), Grid.parse(g.save()).save());
+            g.resize(4, 6, 4);
+            assertEquals(45, g.items.size());
+        }
+    }
+
+    @Test
+    public void biggerGridKeepsPlaces() {
+        Grid g = new Grid();
+        Grid.Item clock = g.addClock(0), a = g.addApp("a", 0);
+        g.move(a, 0, 3, 5);
+        g.resize(5, 7, 5);
+        assertEquals(5, clock.w);
+        assertEquals(3, a.col);
+        assertEquals(5, a.row);
+    }
+
+    @Test
+    public void versionOneStillLoads() {
+        Grid g = Grid.parse("1\n1 0 0 0 4 2 -\n0 0 3 5 1 1 a\n0 -1 3 0 1 1 d\n");
+        assertEquals(3, g.items.size());
+        assertEquals(4, g.cols);
+        assertEquals(6, g.rows);
     }
 
     @Test

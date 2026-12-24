@@ -84,7 +84,16 @@ public final class SettingsActivity extends Activity {
                     new Intent(Intent.ACTION_SET_WALLPAPER), "Hintergrundbild"));
         }
 
+        section("Startseite");
+        number("Spalten", Prefs.COLS, prefs.cols(), prefs::cols);
+        number("Zeilen", Prefs.ROWS, prefs.rows(), prefs::rows);
+        number("Apps in der Leiste unten", Prefs.DOCK, prefs.dock(), prefs::dock);
+        card.addView(line("Weniger Platz gewählt?", "Apps, die nicht mehr passen, rücken auf freie Plätze "
+                + "oder die nächste Seite. Es geht keine verloren."));
+
         section("App-Liste");
+        choice("Sortierung", new String[]{"A–Z", "Kategorien"}, prefs.byCategory() ? 1 : 0,
+                v -> prefs.byCategory(v == 1));
         toggle("Tastatur gleich öffnen", "Beim Hochwischen sofort lostippen", prefs.keyboard(), prefs::keyboard);
 
         section("System");
@@ -205,6 +214,16 @@ public final class SettingsActivity extends Activity {
             row.addView(t, lp);
         }
         card.addView(row);
+    }
+
+    private void number(String title, int[] values, int current, Consumer<Integer> set) {
+        String[] names = new String[values.length];
+        int at = -1;
+        for (int i = 0; i < values.length; i++) {
+            names[i] = String.valueOf(values[i]);
+            if (values[i] == current) at = i;
+        }
+        choice(title, names, at, i -> set.accept(values[i]));
     }
 
     private void swatches() {

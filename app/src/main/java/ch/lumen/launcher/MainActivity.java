@@ -220,7 +220,9 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
         gridReady = true;
         String saved = prefs.grid();
         Grid g = saved == null ? apps.defaults() : Grid.parse(saved);
-        boolean changed = saved == null | prune(g);
+        String before = g.save();
+        g.resize(prefs.cols(), prefs.rows(), prefs.dock());
+        boolean changed = saved == null | prune(g) | !before.equals(g.save());
         home.show(g, prefs.labels());
         if (changed) save();
         if (saved == null && !isDefault()) askDefault();
@@ -321,11 +323,6 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
         slide(v < -quick || v <= quick && progress > 0.5f, true);
     }
 
-    @Override
-    public void modeChanged(boolean byCategory) {
-        prefs.byCategory(byCategory);
-    }
-
     // ------------------------------------------------------------ Aktionen
 
     @Override
@@ -396,16 +393,10 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
 
     private void addClock() {
         Grid g = home.grid();
-        for (int p = home.page(); ; p++) {
-            for (int r = 0; r <= Grid.ROWS - 2; r++) {
-                if (!g.fits(null, p, 0, r, 4, 2)) continue;
-                g.put(new Grid.Item(Grid.CLOCK, "-", p, 0, r, 4, 2));
-                save();
-                home.show(g, prefs.labels());
-                home.post(() -> home.scrollTo(home.grid().pages() - 1));
-                return;
-            }
-        }
+        Grid.Item i = g.addClock(home.page());
+        save();
+        home.show(g, prefs.labels());
+        home.post(() -> home.scrollTo(i.page));
     }
 
     @Override
@@ -419,7 +410,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
             Toast.makeText(this, "Liegt auf Seite " + (i.page + 1), Toast.LENGTH_SHORT).show();
         });
         boolean room = false;
-        for (int c = 0; c < Grid.DOCK_SLOTS; c++) room |= home.grid().at(Grid.DOCK, c, 0) == null;
+        for (int c = 0; c < home.grid().dockSlots; c++) room |= home.grid().at(Grid.DOCK, c, 0) == null;
         if (room) {
             m.add("In die Leiste", () -> {
                 home.grid().addDock(a.key);

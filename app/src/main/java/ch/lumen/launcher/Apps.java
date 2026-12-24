@@ -208,7 +208,7 @@ final class Apps {
     /** Sinnvolle Belegung beim ersten Start. */
     Grid defaults() {
         Grid g = new Grid();
-        g.put(new Grid.Item(Grid.CLOCK, "-", 0, 0, 0, 4, 2));
+        g.addClock(0);
         App[] dock = {
                 handling(new Intent(Intent.ACTION_DIAL)),
                 first(Telephony.Sms.getDefaultSmsPackage(ctx)),

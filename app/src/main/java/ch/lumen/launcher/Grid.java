@@ -8,7 +8,6 @@ import java.util.List;
  * Elemente haben Spalte, Zeile und Grösse; so passen später auch Widgets und Ordner hinein.
  */
 final class Grid {
-    static final int COLS = 4, ROWS = 6, DOCK_SLOTS = 4;
     static final int DOCK = -1;
     static final int APP = 0, CLOCK = 1;
 
@@ -28,6 +27,7 @@ final class Grid {
         }
     }
 
+    int cols = 4, rows = 6, dockSlots = 4;
     final List<Item> items = new ArrayList<>();
 
     /** Mindestens eine Seite. */
@@ -48,8 +48,8 @@ final class Grid {
     boolean fits(Item self, int page, int col, int row, int w, int h) {
         if (col < 0 || row < 0) return false;
         if (page == DOCK) {
-            if (w != 1 || h != 1 || row != 0 || col >= DOCK_SLOTS) return false;
-        } else if (page < 0 || col + w > COLS || row + h > ROWS) {
+            if (w != 1 || h != 1 || row != 0 || col >= dockSlots) return false;
+        } else if (page < 0 || col + w > cols || row + h > rows) {
             return false;
         }
         for (int c = col; c < col + w; c++) {
@@ -63,18 +63,61 @@ final class Grid {
 
     /** Fügt eine App auf dem ersten freien Platz ab {@code fromPage} hinzu, nötigenfalls auf einer neuen Seite. */
     Item addApp(String ref, int fromPage) {
+        return place(new Item(APP, ref, 0, 0, 0, 1, 1), fromPage);
+    }
+
+    /** Uhr über die ganze Breite. */
+    Item addClock(int fromPage) {
+        return place(new Item(CLOCK, "-", 0, 0, 0, cols, 2), fromPage);
+    }
+
+    private Item place(Item i, int fromPage) {
         for (int p = Math.max(0, fromPage); ; p++) {
-            for (int r = 0; r < ROWS; r++) {
-                for (int c = 0; c < COLS; c++) {
-                    if (fits(null, p, c, r, 1, 1)) return put(new Item(APP, ref, p, c, r, 1, 1));
+            for (int r = 0; r + i.h <= rows; r++) {
+                for (int c = 0; c + i.w <= cols; c++) {
+                    if (!fits(null, p, c, r, i.w, i.h)) continue;
+                    i.page = p;
+                    i.col = c;
+                    i.row = r;
+                    return put(i);
                 }
             }
         }
     }
 
+    /**
+     * Neues Raster. Was passt, bleibt an seinem Platz; der Rest rückt auf freie Plätze ab derselben Seite,
+     * überzählige Apps aus der Leiste kommen auf die Startseiten. Es geht nichts verloren.
+     */
+    void resize(int newCols, int newRows, int newDock) {
+        if (newCols == cols && newRows == rows && newDock == dockSlots) return;
+        int oldCols = cols;
+        cols = newCols;
+        rows = newRows;
+        dockSlots = newDock;
+        List<Item> old = new ArrayList<>(items), homeless = new ArrayList<>();
+        items.clear();
+        for (Item i : old) { // Grosses zuerst, sonst verbauen einzelne Apps den Platz
+            if (i.w == 1 && i.h == 1) continue;
+            i.w = i.w == oldCols ? cols : Math.min(i.w, cols);
+            i.h = Math.min(i.h, rows);
+            i.col = Math.min(i.col, cols - i.w);
+            if (fits(null, i.page, i.col, i.row, i.w, i.h)) items.add(i);
+            else place(i, i.page);
+        }
+        for (Item i : old) {
+            if (items.contains(i)) continue;
+            if (fits(null, i.page, i.col, i.row, 1, 1)) items.add(i);
+            else homeless.add(i);
+        }
+        homeless.sort((a, b) -> a.page != b.page ? a.page - b.page : a.row != b.row ? a.row - b.row : a.col - b.col);
+        for (Item i : homeless) place(i, i.page);
+        closeEmptyPages();
+    }
+
     /** null, wenn die Leiste voll ist. */
     Item addDock(String ref) {
-        for (int c = 0; c < DOCK_SLOTS; c++) {
+        for (int c = 0; c < dockSlots; c++) {
             if (fits(null, DOCK, c, 0, 1, 1)) return put(new Item(APP, ref, DOCK, c, 0, 1, 1));
         }
         return null;
@@ -122,7 +165,7 @@ final class Grid {
     }
 
     String save() {
-        StringBuilder sb = new StringBuilder("1\n");
+        StringBuilder sb = new StringBuilder("2 " + cols + " " + rows + " " + dockSlots + "\n");
         for (Item i : items) {
             sb.append(i.kind).append(' ').append(i.page).append(' ').append(i.col).append(' ').append(i.row)
                     .append(' ').append(i.w).append(' ').append(i.h).append(' ').append(i.ref).append('\n');
@@ -130,11 +173,24 @@ final class Grid {
         return sb.toString();
     }
 
+    private static int limit(int v, int min, int max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
     /** Beschädigte oder überlappende Zeilen werden übersprungen, statt den Start zu verhindern. */
     static Grid parse(String s) {
         Grid g = new Grid();
         if (s == null) return g;
         String[] lines = s.split("\n");
+        String[] head = lines[0].split(" ");
+        if (head.length == 4) { // Version 1 hatte immer 4 × 6 und 4 Plätze in der Leiste
+            try {
+                g.cols = limit(Integer.parseInt(head[1]), 1, 12);
+                g.rows = limit(Integer.parseInt(head[2]), 2, 16);
+                g.dockSlots = limit(Integer.parseInt(head[3]), 1, 12);
+            } catch (NumberFormatException ignored) {
+            }
+        }
         for (int n = 1; n < lines.length; n++) {
             String[] f = lines[n].split(" ", 7);
             if (f.length < 7) continue;

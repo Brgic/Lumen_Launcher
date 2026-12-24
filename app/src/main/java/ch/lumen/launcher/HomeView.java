@@ -190,11 +190,11 @@ final class HomeView extends ViewGroup {
     private void cell(int page, int col, int row, int w, int h, RectF out) {
         float width = getWidth() - 2f * side();
         if (page == Grid.DOCK) {
-            float cw = width / Grid.DOCK_SLOTS;
+            float cw = width / grid.dockSlots;
             out.set(side() + col * cw, dockTop(), side() + (col + 1) * cw, dockTop() + dockHeight());
             out.inset(Ui.dp(6), Ui.dp(6));
         } else {
-            float cw = width / Grid.COLS, ch = (gridBottom() - gridTop()) / (float) Grid.ROWS;
+            float cw = width / grid.cols, ch = (gridBottom() - gridTop()) / (float) grid.rows;
             out.set(side() + col * cw, gridTop() + row * ch, side() + (col + w) * cw, gridTop() + (row + h) * ch);
             out.inset(Ui.dp(4), Ui.dp(4));
         }
@@ -509,16 +509,16 @@ final class HomeView extends ViewGroup {
         int page, col, row;
         if (cy > dockTop() - Ui.dp(12) && lifted.w == 1 && lifted.h == 1) {
             page = Grid.DOCK;
-            col = (int) ((cx - side()) / (width / Grid.DOCK_SLOTS));
-            col = Math.max(0, Math.min(Grid.DOCK_SLOTS - 1, col));
+            col = (int) ((cx - side()) / (width / grid.dockSlots));
+            col = Math.max(0, Math.min(grid.dockSlots - 1, col));
             row = 0;
         } else {
             page = Math.max(0, Math.min(shownPages() - 1, Math.round(offset / getWidth())));
-            float cw = width / Grid.COLS, ch = (gridBottom() - gridTop()) / (float) Grid.ROWS;
+            float cw = width / grid.cols, ch = (gridBottom() - gridTop()) / (float) grid.rows;
             col = Math.round((cx - side()) / cw - lifted.w / 2f);
             row = Math.round((cy - gridTop()) / ch - lifted.h / 2f);
-            col = Math.max(0, Math.min(Grid.COLS - lifted.w, col));
-            row = Math.max(0, Math.min(Grid.ROWS - lifted.h, row));
+            col = Math.max(0, Math.min(grid.cols - lifted.w, col));
+            row = Math.max(0, Math.min(grid.rows - lifted.h, row));
         }
         boolean ok = grid.fits(lifted, page, col, row, lifted.w, lifted.h);
         if (!ok) {
