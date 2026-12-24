@@ -221,6 +221,62 @@ public class LogicTest {
     }
 
     @Test
+    public void backupRoundTrip() throws Exception {
+        java.util.Map<String, String> m = new java.util.HashMap<>();
+        Grid g = new Grid();
+        Grid.Item a = g.addApp("a/x#0", 0), b = g.addApp("b/x#0", 0);
+        g.merge(a, b, "Büro = \\n Čaj");
+        m.put("grid", g.save());
+        m.put("leer", "");
+        m.put("schräg", "a\\b\\\nc\t=d\r");
+        String text = Backup.write(m);
+        assertEquals(m, Backup.read(text));
+        assertEquals(m, Backup.read(text.replace("\n", "\r\n")));
+        assertEquals(g.save(), Grid.parse(Backup.read(text).get("grid")).save());
+
+        String locked = Backup.lock(text, "geheim-geheim".toCharArray());
+        assertTrue(Backup.isLocked(locked));
+        assertFalse(Backup.isLocked(text));
+        assertFalse(locked.contains("grid"));
+        assertEquals(text, Backup.unlock(locked, "geheim-geheim".toCharArray()));
+        assertNotEquals(locked, Backup.lock(text, "geheim-geheim".toCharArray()));
+        for (String bad : new String[]{locked.substring(0, locked.length() - 8), locked.substring(0, 45)}) {
+            try {
+                Backup.unlock(bad, "geheim-geheim".toCharArray());
+                fail();
+            } catch (Backup.BadFile expected) {
+            }
+        }
+        try {
+            Backup.unlock(locked, "falsch-falsch".toCharArray());
+            fail();
+        } catch (Backup.BadFile expected) {
+        }
+        for (String bad : new String[]{"", "irgendwas\nx=1", "{}"}) {
+            try {
+                Backup.read(bad);
+                fail();
+            } catch (Backup.BadFile expected) {
+            }
+        }
+    }
+
+    @Test
+    public void restoreKeepsWidgets() {
+        Grid now = new Grid();
+        now.addApp("x", 0);
+        now.addWidget(5, 2, 2, 0);
+        assertFalse(now.withoutWidgets().save().contains("\n3 "));
+        assertEquals(2, now.items.size());
+        Grid back = new Grid();
+        for (int i = 0; i < 24; i++) back.addApp("a" + i, 0);  // Seite voll
+        back.keepWidgets(now);
+        assertEquals(25, back.items.size());
+        assertEquals(1, back.items.get(24).page);
+        assertEquals(back.save(), Grid.parse(back.save()).save());
+    }
+
+    @Test
     public void damagedDataIsSkipped() {
         Grid g = Grid.parse("1\nMüll\n0 0 0 0 1 1 a\n0 0 0 0 1 1 doppelt\n0 0 9 0 1 1 daneben\n0 -5 0 0 1 1 x\n0 0 a b c d e\n7 0 1 1 1 1 z\n");
         assertEquals(1, g.items.size());

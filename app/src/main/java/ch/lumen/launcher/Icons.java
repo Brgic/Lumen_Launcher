@@ -26,9 +26,9 @@ final class Icons {
         this.style = style;
     }
 
-    Drawable make(Drawable d) {
+    Drawable make(Drawable d, boolean original) {
         if (d == null) return null;
-        if (style == Prefs.ICON_COLOR) {
+        if (original || style == Prefs.ICON_COLOR) {
             Bitmap b = render(d, false);
             return new BitmapDrawable(ctx.getResources(), b);
         }

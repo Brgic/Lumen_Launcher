@@ -8,12 +8,15 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Insets;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.InputType;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -21,6 +24,16 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.time.LocalDate;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 /** Einstellungen; Änderungen am Aussehen gelten beim Zurückkehren sofort. */
@@ -29,6 +42,10 @@ public final class SettingsActivity extends Activity {
     private ScrollView scroll;
     private LinearLayout card;
     private LinearLayout page;
+
+    private static final int SAVE = 21, LOAD = 22, MAX_BYTES = 1_000_000;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private String toSave; // fertiger Inhalt, während der Speicherort gewählt wird
 
     @Override
     protected void onCreate(Bundle state) {
@@ -99,6 +116,15 @@ public final class SettingsActivity extends Activity {
         section("System");
         action("Standard-Startbildschirm", "Lumen festlegen oder zurückwechseln",
                 new Intent(Settings.ACTION_HOME_SETTINGS));
+
+        section("Backup");
+        action("Backup speichern", "Anordnung und Einstellungen, ohne versteckte und gesperrte Apps",
+                () -> save(null));
+        action("Vollständiges Backup mit Passwort", "Verschlüsselt, mit versteckten und gesperrten Apps",
+                () -> {
+                    if (Gate.available(this)) Gate.ask(this, "Vollständiges Backup", this::newPassword);
+                });
+        action("Backup einspielen", "Widgets sind nie im Backup, vorhandene bleiben", this::pickBackup);
 
         section("Privatsphäre");
         action("Berechtigungen deiner Apps", "Wer darf Kamera, Mikrofon, Standort und mehr nutzen?",
@@ -171,15 +197,19 @@ public final class SettingsActivity extends Activity {
     }
 
     private void action(String title, String sub, Intent i) {
-        LinearLayout l = line(title, sub);
-        l.setBackground(Ui.pressable(0, 20));
-        l.setOnClickListener(v -> {
+        action(title, sub, () -> {
             try {
                 startActivity(i);
             } catch (ActivityNotFoundException | SecurityException e) {
-                Toast.makeText(this, "Auf diesem Gerät nicht verfügbar", Toast.LENGTH_SHORT).show();
+                toast("Auf diesem Gerät nicht verfügbar");
             }
         });
+    }
+
+    private void action(String title, String sub, Runnable run) {
+        LinearLayout l = line(title, sub);
+        l.setBackground(Ui.pressable(0, 20));
+        l.setOnClickListener(v -> run.run());
         card.addView(l);
     }
 
@@ -290,5 +320,186 @@ public final class SettingsActivity extends Activity {
         });
         l.addView(s, new LinearLayout.LayoutParams(-1, Ui.dp(40)));
         card.addView(l);
+    }
+
+    // ------------------------------------------------------------ Backup
+
+    @Override
+    protected void onDestroy() {
+        worker.shutdown(); // ein laufendes Speichern noch zu Ende führen
+        super.onDestroy();
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+    }
+
+    private void onUi(Runnable r) {
+        runOnUiThread(() -> {
+            if (!isDestroyed()) r.run();
+        });
+    }
+
+    /** Passwort null = lesbares Backup ohne versteckte und gesperrte Apps. */
+    private void save(char[] password) {
+        String text = Backup.write(prefs.export(password != null));
+        worker.execute(() -> {
+            try {
+                String out = password == null ? text : Backup.lock(text, password);
+                onUi(() -> {
+                    toSave = out;
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("text/plain")
+                            .putExtra(Intent.EXTRA_TITLE, "Lumen-Launcher-Backup-" + LocalDate.now() + ".txt");
+                    choose(i, SAVE);
+                });
+            } catch (GeneralSecurityException e) {
+                onUi(() -> toast("Verschlüsseln nicht möglich"));
+            }
+        });
+    }
+
+    private void pickBackup() {
+        choose(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), LOAD);
+    }
+
+    /** Dateiauswahl von Android: Lumen braucht dafür keine Speicher-Berechtigung. */
+    private void choose(Intent i, int request) {
+        try {
+            startActivityForResult(i, request);
+        } catch (ActivityNotFoundException e) {
+            toast("Keine Dateiauswahl vorhanden");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        String text = toSave;
+        if (request == SAVE) toSave = null;
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (request == SAVE) {
+            if (text == null) {
+                toast("Bitte nochmals versuchen, es wurde nichts gespeichert");
+                return;
+            }
+            worker.execute(() -> {
+                boolean ok = false;
+                try (OutputStream o = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (o != null) {
+                        o.write(text.getBytes(StandardCharsets.UTF_8));
+                        ok = true;
+                    }
+                } catch (IOException | RuntimeException ignored) {
+                    // Meldung folgt unten
+                }
+                boolean done = ok;
+                onUi(() -> toast(done ? "Backup gespeichert" : "Speichern fehlgeschlagen"));
+            });
+        } else if (request == LOAD) {
+            worker.execute(() -> {
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new IOException();
+                    ByteArrayOutputStream b = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    for (int n; (n = in.read(buf)) > 0; ) {
+                        b.write(buf, 0, n);
+                        if (b.size() > MAX_BYTES) throw new Backup.BadFile("Das ist kein Lumen-Backup");
+                    }
+                    String s = new String(b.toByteArray(), StandardCharsets.UTF_8);
+                    onUi(() -> {
+                        if (Backup.isLocked(s)) askPassword(s);
+                        else confirm(s);
+                    });
+                } catch (Backup.BadFile e) {
+                    onUi(() -> toast(e.getMessage()));
+                } catch (IOException | RuntimeException e) {
+                    onUi(() -> toast("Datei nicht lesbar"));
+                }
+            });
+        }
+    }
+
+    private void confirm(String text) {
+        Map<String, String> m;
+        try {
+            m = Backup.read(text);
+        } catch (Backup.BadFile e) {
+            toast(e.getMessage());
+            return;
+        }
+        new Dialogs(this)
+                .setTitle("Backup einspielen?")
+                .setMessage("Deine jetzige Anordnung und die Einstellungen werden ersetzt. Widgets, versteckte und "
+                        + "gesperrte Apps bleiben. Apps, die hier nicht installiert sind, fallen weg.")
+                .setPositiveButton("Einspielen", (d, w) -> {
+                    prefs.restore(m);
+                    build();
+                    toast("Backup eingespielt");
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    private EditText passwordField(LinearLayout into, String hint) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setSingleLine(true);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        into.addView(e, new LinearLayout.LayoutParams(-1, -2));
+        return e;
+    }
+
+    private LinearLayout passwordBox() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+        return l;
+    }
+
+    private static char[] chars(EditText e) {
+        char[] c = new char[e.length()];
+        e.getText().getChars(0, c.length, c, 0);
+        return c;
+    }
+
+    private void newPassword() {
+        LinearLayout box = passwordBox();
+        EditText a = passwordField(box, "Passwort, mindestens " + Backup.MIN_PASSWORD + " Zeichen");
+        EditText b = passwordField(box, "Passwort wiederholen");
+        new Dialogs(this)
+                .setTitle("Passwort für das Backup")
+                .setMessage("Ohne dieses Passwort lässt sich das Backup nie mehr öffnen.")
+                .setView(box)
+                .setPositiveButton("Weiter", (d, w) -> {
+                    if (a.length() < Backup.MIN_PASSWORD) toast("Das Passwort ist zu kurz");
+                    else if (!a.getText().toString().equals(b.getText().toString())) toast("Die Passwörter sind verschieden");
+                    else save(chars(a));
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    private void askPassword(String text) {
+        LinearLayout box = passwordBox();
+        EditText a = passwordField(box, "Passwort");
+        new Dialogs(this)
+                .setTitle("Backup ist verschlüsselt")
+                .setView(box)
+                .setPositiveButton("Öffnen", (d, w) -> {
+                    char[] p = chars(a);
+                    worker.execute(() -> {
+                        try {
+                            String plain = Backup.unlock(text, p);
+                            onUi(() -> confirm(plain));
+                        } catch (Backup.BadFile e) {
+                            onUi(() -> toast(e.getMessage()));
+                        }
+                    });
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
     }
 }

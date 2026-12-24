@@ -183,6 +183,7 @@ final class Apps {
 
     /** Hintergrund-Thread. */
     void loadIcons(List<App> apps, Prefs prefs) {
+        Set<String> original = prefs.original();
         Icons maker = new Icons(ctx, prefs.icons());
         int dpi = ctx.getResources().getDisplayMetrics().densityDpi;
         HashMap<String, LauncherActivityInfo> infos = new HashMap<>();
@@ -196,7 +197,7 @@ final class Apps {
             LauncherActivityInfo i = infos.get(a.key);
             if (i == null) continue;
             try {
-                a.icon = maker.make(i.getIcon(dpi));
+                a.icon = maker.make(i.getIcon(dpi), original.contains(a.id));
             } catch (RuntimeException | OutOfMemoryError ignored) {
                 // Defektes Symbol: Kachel zeigt dann nur den Namen
             }

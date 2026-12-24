@@ -155,6 +155,24 @@ final class Grid {
         return changed;
     }
 
+    /** Für das Backup: ohne Widgets, denn deren Nummern gelten nur auf diesem Gerät. */
+    Grid withoutWidgets() {
+        Grid g = parse(save());
+        g.items.removeIf(i -> i.kind == WIDGET);
+        return g;
+    }
+
+    /** Übernimmt die Widgets des bisherigen Stands, möglichst an derselben Stelle. */
+    void keepWidgets(Grid old) {
+        for (Item i : old.items) {
+            if (i.kind != WIDGET) continue;
+            Item n = new Item(WIDGET, i.ref, i.page, i.col, i.row, Math.min(i.w, cols), Math.min(i.h, rows));
+            if (fits(null, n.page, n.col, n.row, n.w, n.h)) put(n);
+            else place(n, n.page);
+        }
+        closeEmptyPages();
+    }
+
     void dissolve(Item folder, int page) {
         List<String> in = folder.folderApps();
         items.remove(folder);

@@ -4,7 +4,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /** Alle Einstellungen, nur lokal auf dem Gerät. */
@@ -83,9 +85,102 @@ final class Prefs {
     Set<String> locked() { return new HashSet<>(sp.getStringSet("locked", Collections.emptySet())); }
     void locked(Set<String> v) { sp.edit().putStringSet("locked", v).apply(); }
 
+    /** Apps, die trotz einfarbigem Stil ihr buntes Symbol behalten. */
+    Set<String> original() { return new HashSet<>(sp.getStringSet("original", Collections.emptySet())); }
+    void original(Set<String> v) { sp.edit().putStringSet("original", v).apply(); }
+
+    // ------------------------------------------------------------ Backup
+
+    private static final String[] FLAGS = {"labels", "wallpaper", "by_category", "keyboard"};
+
+    /** Ohne {@code secrets} verrät das Backup weder versteckte noch gesperrte Apps. */
+    Map<String, String> export(boolean secrets) {
+        Map<String, String> m = new HashMap<>();
+        m.put("accent", String.valueOf(accent()));
+        m.put("icons", String.valueOf(icons()));
+        m.put("dim", String.valueOf(dim()));
+        m.put("cols", String.valueOf(cols()));
+        m.put("rows", String.valueOf(rows()));
+        m.put("dock", String.valueOf(dock()));
+        m.put("labels", String.valueOf(labels()));
+        m.put("wallpaper", String.valueOf(wallpaper()));
+        m.put("by_category", String.valueOf(byCategory()));
+        m.put("keyboard", String.valueOf(keyboard()));
+        Set<String> hidden = hidden(), original = original();
+        Set<String> hiddenPkgs = new HashSet<>();
+        for (String h : hidden) hiddenPkgs.add(h.substring(0, Math.max(0, h.lastIndexOf('#'))));
+        for (Map.Entry<String, ?> e : sp.getAll().entrySet()) {
+            if (!e.getKey().startsWith("cat_") || !(e.getValue() instanceof Integer)) continue;
+            if (secrets || !hiddenPkgs.contains(e.getKey().substring(4))) m.put(e.getKey(), String.valueOf(e.getValue()));
+        }
+        if (!secrets) original.removeAll(hidden);
+        m.put("original", String.join("\n", original));
+        if (grid() != null) m.put("grid", Grid.parse(grid()).withoutWidgets().save());
+        if (secrets) {
+            m.put("hidden", String.join("\n", hidden));
+            m.put("locked", String.join("\n", locked()));
+        }
+        return m;
+    }
+
+    /**
+     * Übernimmt nur Bekanntes und Gültiges. Versteckte und gesperrte Apps kommen dazu, aber es wird
+     * nie etwas aufgedeckt oder entsperrt. Vorhandene Widgets bleiben.
+     */
+    void restore(Map<String, String> m) {
+        SharedPreferences.Editor e = sp.edit();
+        Integer v = number(m, "accent");
+        if (v != null) e.putInt("accent", v | 0xFF000000);
+        v = number(m, "icons");
+        if (v != null && v >= 0 && v < ICON_NAMES.length) e.putInt("icons", v);
+        v = number(m, "dim");
+        if (v != null && v >= 0 && v <= 90) e.putInt("dim", v);
+        oneOf(e, m, "cols", COLS);
+        oneOf(e, m, "rows", ROWS);
+        oneOf(e, m, "dock", DOCK);
+        for (String f : FLAGS) if (m.containsKey(f)) e.putBoolean(f, Boolean.parseBoolean(m.get(f)));
+        for (String k : m.keySet()) {
+            v = k.startsWith("cat_") ? number(m, k) : null;
+            if (v != null && v >= 0 && v < Categories.NAMES.length) e.putInt(k, v);
+        }
+        if (m.containsKey("original")) e.putStringSet("original", set(m, "original"));
+        for (String k : new String[]{"hidden", "locked"}) {
+            Set<String> all = set(m, k);
+            all.addAll(sp.getStringSet(k, Collections.emptySet()));
+            e.putStringSet(k, all);
+        }
+        Grid g = Grid.parse(m.get("grid"));
+        if (!g.items.isEmpty()) {
+            g = g.withoutWidgets();
+            g.keepWidgets(Grid.parse(grid()));
+            e.putString("grid", g.save());
+        }
+        e.putInt("restored", sp.getInt("restored", 0) + 1);
+        e.apply();
+    }
+
+    private static Integer number(Map<String, String> m, String k) {
+        try {
+            return m.containsKey(k) ? Integer.valueOf(m.get(k)) : null;
+        } catch (NumberFormatException x) {
+            return null;
+        }
+    }
+
+    private static void oneOf(SharedPreferences.Editor e, Map<String, String> m, String k, int[] allowed) {
+        Integer v = number(m, k);
+        for (int a : allowed) if (v != null && v == a) e.putInt(k, v);
+    }
+
+    private static Set<String> set(Map<String, String> m, String k) {
+        Set<String> s = new HashSet<>();
+        for (String x : m.getOrDefault(k, "").split("\n")) if (!x.isEmpty()) s.add(x);
+        return s;
+    }
+
     /** Ändert sich, sobald etwas am Aussehen geändert wurde. */
     String look() {
         return accent() + "/" + icons() + "/" + labels() + "/" + wallpaper() + "/" + dim()
-                + "/" + cols() + "/" + rows() + "/" + dock() + "/" + byCategory();
+                + "/" + sp.getInt("restored", 0) + "/" + cols() + "/" + rows() + "/" + dock() + "/" + byCategory();
     }
 }

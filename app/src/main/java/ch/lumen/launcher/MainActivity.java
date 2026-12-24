@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -258,6 +259,8 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
 
     private void fillGrid() {
         if (gridReady) {
+            // Einstellungen oder Backup haben etwas geändert: onResume baut neu auf, hier nichts überschreiben
+            if (!look.equals(prefs.look())) return;
             if (prune(home.grid())) {
                 closeFolder();
                 save();
@@ -282,7 +285,10 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
 
     /** Kacheln deinstallierter Apps entfernen. */
     private boolean prune(Grid g) {
-        return g.removeApps(k -> apps.find(k) == null && apps.gone(k));
+        return g.removeApps(k -> {
+            Apps.App a = apps.find(k);
+            return a == null ? apps.gone(k) : a.hidden || a.priv; // z. B. aus einem älteren Backup
+        });
     }
 
     private void save() {
@@ -502,6 +508,16 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
             });
         }
         m.add("Kategorie ändern", () -> chooseCategory(a));
+        if (prefs.icons() != Prefs.ICON_COLOR) {
+            boolean now = prefs.original().contains(a.id);
+            m.add(now ? "Einfarbiges Symbol" : "Original-Symbol", () -> {
+                Set<String> s = prefs.original();
+                if (now) s.remove(a.id);
+                else s.add(a.id);
+                prefs.original(s);
+                load();
+            });
+        }
         addLock(m, a);
         m.add("Verstecken", () -> hide(a))
                 .add("App-Info", () -> apps.info(a))

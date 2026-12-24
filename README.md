@@ -33,9 +33,11 @@ Ruhiger Android-Startbildschirm mit Fokus auf Privatsphäre. Schwester von Lumen
 - Vertrauliches Profil von Android (ab 15)
 - Grenze: Verstecken und Sperren gelten nur im Launcher, nicht für Benachrichtigungen oder die letzten Apps
 
-**Geplant**
+**Schritt 4 (fertig)**
 
-4. Backup als Datei, Feinschliff
+- Backup als Datei, Speicherort frei wählbar. Lesbar und ohne versteckte oder gesperrte Apps, oder vollständig mit Passwort (AES-256-GCM, PBKDF2).
+- Einspielen deckt nie eine versteckte App auf und hebt keine Sperre auf
+- Einzelne Apps können ihr buntes Original-Symbol behalten
 
 ## Technik
 
