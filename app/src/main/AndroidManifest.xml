@@ -6,6 +6,11 @@
     <!-- Öffnet nur den Deinstallations-Dialog von Android, gelöscht wird erst nach Bestätigung dort -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
+    <!-- Gesperrte und versteckte Apps: Android prüft den Finger, Lumen erfährt nur das Ergebnis -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Vertrauliches Profil ab Android 15; gilt nur, solange Lumen der Startbildschirm ist -->
+    <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES" />
+
     <!-- Nur Apps mit Startsymbol sehen; das umfassende QUERY_ALL_PACKAGES ist dafür nicht nötig -->
     <queries>
         <intent>
@@ -53,5 +58,10 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="Lumen-Einstellungen" />
+
+        <activity
+            android:name=".RightsActivity"
+            android:exported="false"
+            android:label="Berechtigungen deiner Apps" />
     </application>
 </manifest>

@@ -189,6 +189,38 @@ public class LogicTest {
     }
 
     @Test
+    public void hidingRemovesFromFoldersToo() {
+        Grid g = new Grid();
+        Grid.Item a = g.addApp("a", 0), b = g.addApp("b", 0);
+        g.addApp("c", 0);
+        g.addDock("a");
+        g.merge(a, b, "O");
+        assertTrue(g.removeApps("a"::equals));
+        assertFalse(g.save().contains("a"));
+        assertEquals(Grid.APP, b.kind);
+        assertEquals(2, g.items.size());
+        assertFalse(g.removeApps("a"::equals));
+    }
+
+    @Test
+    public void rights() {
+        String p = "android.permission.";
+        assertEquals(Rights.CAMERA, Rights.group(p + "CAMERA"));
+        assertEquals(-1, Rights.group(p + "INTERNET"));
+        assertEquals(-1, Rights.group("com.fremd.CAMERA"));
+        assertEquals("Nur bei Nutzung, ungefähr", Rights.detail(Rights.LOCATION,
+                java.util.Arrays.asList(p + "ACCESS_COARSE_LOCATION")));
+        assertEquals("Immer, auch im Hintergrund, genau", Rights.detail(Rights.LOCATION,
+                java.util.Arrays.asList(p + "ACCESS_FINE_LOCATION", p + "ACCESS_BACKGROUND_LOCATION")));
+        assertEquals("Nur ausgewählte", Rights.detail(Rights.MEDIA,
+                java.util.Arrays.asList(p + "READ_MEDIA_VISUAL_USER_SELECTED")));
+        assertTrue(Rights.listed("a.b/.X:c.d/c.d.Y", "c.d"));
+        assertFalse(Rights.listed("a.b.c/.X", "a.b"));
+        assertFalse(Rights.listed(null, "a.b"));
+        assertEquals(Rights.NAMES.length, Rights.ACCESSIBILITY + 1);
+    }
+
+    @Test
     public void damagedDataIsSkipped() {
         Grid g = Grid.parse("1\nMüll\n0 0 0 0 1 1 a\n0 0 0 0 1 1 doppelt\n0 0 9 0 1 1 daneben\n0 -5 0 0 1 1 x\n0 0 a b c d e\n7 0 1 1 1 1 z\n");
         assertEquals(1, g.items.size());

@@ -3,6 +3,10 @@ package ch.lumen.launcher;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
+
 /** Alle Einstellungen, nur lokal auf dem Gerät. */
 final class Prefs {
     static final int[] ACCENTS = {
@@ -71,6 +75,13 @@ final class Prefs {
         if (c < 0) sp.edit().remove("cat_" + pkg).apply();
         else sp.edit().putInt("cat_" + pkg, c).apply();
     }
+
+    /** Versteckte und gesperrte Apps als „Paket#Profil“, damit Updates nichts wieder aufdecken. */
+    Set<String> hidden() { return new HashSet<>(sp.getStringSet("hidden", Collections.emptySet())); }
+    void hidden(Set<String> v) { sp.edit().putStringSet("hidden", v).apply(); }
+
+    Set<String> locked() { return new HashSet<>(sp.getStringSet("locked", Collections.emptySet())); }
+    void locked(Set<String> v) { sp.edit().putStringSet("locked", v).apply(); }
 
     /** Ändert sich, sobald etwas am Aussehen geändert wurde. */
     String look() {

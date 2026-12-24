@@ -31,7 +31,7 @@ final class WidgetPicker extends LinearLayout {
     private final TreeMap<String, List<AppWidgetProviderInfo>> byApp;
     private String app; // null = Liste der Apps
 
-    WidgetPicker(MainActivity a, Widgets widgets, Executor worker, Consumer<AppWidgetProviderInfo> chosen, Runnable close) {
+    WidgetPicker(MainActivity a, List<AppWidgetProviderInfo> widgets, Executor worker, Consumer<AppWidgetProviderInfo> chosen, Runnable close) {
         super(a);
         act = a;
         this.worker = worker;
@@ -69,7 +69,7 @@ final class WidgetPicker extends LinearLayout {
             return c != 0 ? c : p.compareTo(q);
         });
         PackageManager pm = a.getPackageManager();
-        for (AppWidgetProviderInfo i : widgets.available()) {
+        for (AppWidgetProviderInfo i : widgets) {
             String name;
             try {
                 ApplicationInfo ai = pm.getApplicationInfo(i.provider.getPackageName(), 0);

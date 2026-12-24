@@ -8,7 +8,7 @@ Ruhiger Android-Startbildschirm mit Fokus auf Privatsphäre. Schwester von Lumen
 - Kein Tracking, keine Werbung, kein Konto, keine fremden Bibliotheken
 - Suche nur auf dem Gerät, Suchbegriffe werden nicht gespeichert
 - Kein Cloud-Backup der Einstellungen
-- Einzige Berechtigung: den Deinstallations-Dialog von Android öffnen
+- Nur drei harmlose Berechtigungen: Deinstallations-Dialog öffnen, Fingerabdruck abfragen, Vertrauliches Profil anzeigen
 
 ## Stand
 
@@ -25,9 +25,16 @@ Ruhiger Android-Startbildschirm mit Fokus auf Privatsphäre. Schwester von Lumen
 - Ordner: App kurz über eine andere halten und loslassen. Sofort loslassen tauscht die Plätze.
 - Widgets anderer Apps, Grösse im Raster einstellbar. Sie laufen in ihrer eigenen App; ob diese ins Internet darf, entscheidet deren Berechtigung.
 
+**Schritt 3 (fertig)**
+
+- Apps verstecken; sichtbar nur nach Fingerabdruck (App-Liste, lange auf das leere Suchfeld)
+- Apps sperren; bleiben nach dem Entsperren offen, bis der Bildschirm ausgeht
+- Übersicht, welche Apps Kamera, Mikrofon, Standort usw. nutzen dürfen
+- Vertrauliches Profil von Android (ab 15)
+- Grenze: Verstecken und Sperren gelten nur im Launcher, nicht für Benachrichtigungen oder die letzten Apps
+
 **Geplant**
 
-3. Apps verstecken, Start mit Fingerabdruck, Berechtigungs-Übersicht, Vertrauliches Profil
 4. Backup als Datei, Feinschliff
 
 ## Technik

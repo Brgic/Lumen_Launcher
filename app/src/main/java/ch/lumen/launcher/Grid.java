@@ -2,6 +2,7 @@ package ch.lumen.launcher;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * Aufteilung der Startseiten und der Leiste. Reine Logik ohne Android, darum direkt testbar.
@@ -138,6 +139,20 @@ final class Grid {
         in.remove(app);
         setFolder(folder, in);
         return addApp(app, page);
+    }
+
+    /** Entfernt Apps überall, auch in Ordnern. true = etwas hat sich geändert. */
+    boolean removeApps(Predicate<String> which) {
+        boolean changed = items.removeIf(i -> i.kind == APP && which.test(i.ref));
+        for (Item i : new ArrayList<>(items)) {
+            if (i.kind != FOLDER) continue;
+            List<String> in = i.folderApps();
+            if (!in.removeIf(which)) continue;
+            setFolder(i, in);
+            changed = true;
+        }
+        if (changed) closeEmptyPages();
+        return changed;
     }
 
     void dissolve(Item folder, int page) {

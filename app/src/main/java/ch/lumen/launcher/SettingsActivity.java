@@ -101,6 +101,12 @@ public final class SettingsActivity extends Activity {
                 new Intent(Settings.ACTION_HOME_SETTINGS));
 
         section("Privatsphäre");
+        action("Berechtigungen deiner Apps", "Wer darf Kamera, Mikrofon, Standort und mehr nutzen?",
+                new Intent(this, RightsActivity.class));
+        card.addView(line("Apps sperren und verstecken", "In der App-Liste lange auf eine App drücken. Versteckte Apps "
+                + "findest du wieder, wenn du dort lange auf das leere Suchfeld drückst."));
+        card.addView(line("Gut zu wissen", "Beides gilt nur in Lumen. Über Benachrichtigungen, Widgets, die letzten Apps "
+                + "oder die Android-Einstellungen sind diese Apps weiterhin erreichbar."));
         boolean net = checkSelfPermission(android.Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED;
         card.addView(line("Internet-Zugriff", net ? "Vorhanden – das sollte nicht sein" : "Nicht vorhanden"));
         card.addView(line("Berechtigungen dieser App", permissions()));
@@ -117,8 +123,10 @@ public final class SettingsActivity extends Activity {
             StringBuilder sb = new StringBuilder();
             for (String s : p.requestedPermissions) {
                 if (sb.length() > 0) sb.append('\n');
-                sb.append(s.endsWith("REQUEST_DELETE_PACKAGES")
-                        ? "Deinstallations-Dialog von Android öffnen" : s.substring(s.lastIndexOf('.') + 1));
+                if (s.endsWith("REQUEST_DELETE_PACKAGES")) sb.append("Deinstallations-Dialog von Android öffnen");
+                else if (s.endsWith("USE_BIOMETRIC")) sb.append("Fingerabdruck abfragen (Lumen erfährt nur Ja oder Nein)");
+                else if (s.endsWith("ACCESS_HIDDEN_PROFILES")) sb.append("Vertrauliches Profil anzeigen");
+                else sb.append(s.substring(s.lastIndexOf('.') + 1));
             }
             return sb.toString();
         } catch (PackageManager.NameNotFoundException e) {

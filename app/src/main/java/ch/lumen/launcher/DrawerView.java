@@ -32,6 +32,7 @@ final class DrawerView extends LinearLayout {
     interface Host {
         void open(Apps.App a, View from);
         void appMenu(Apps.App a, View v);
+        void askHidden();
         void drawerDrag(float dy);
         void drawerRelease(float velocity);
     }
@@ -39,14 +40,29 @@ final class DrawerView extends LinearLayout {
     private static final int COLS = 4;
 
     private final Host host;
-    private final TextView empty;
+    private final TextView empty, title;
     private final ListView list;
     private final Letters letters;
     private final EditText search;
     private final Rows rows = new Rows();
     private final int slop;
 
+    /** Zeile mit einem Knopf, für das Vertrauliche Profil. */
+    static final class Action {
+        final String title, button;
+        final Runnable run;
+
+        Action(String title, String button, Runnable run) {
+            this.title = title;
+            this.button = button;
+            this.run = run;
+        }
+    }
+
     private List<Apps.App> apps = new ArrayList<>();
+    private boolean secret;       // versteckte Apps sind gerade offen
+    private List<Apps.App> hidden = new ArrayList<>(), priv = new ArrayList<>();
+    private Action action;
     private final boolean byCategory;
 
     private float downX, downY;
@@ -60,6 +76,13 @@ final class DrawerView extends LinearLayout {
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
         setOrientation(VERTICAL);
         setBackgroundColor(Ui.withAlpha(Ui.bg, 0xF2));
+
+        title = Ui.text(c, 22, Ui.text, Ui.flex(650, 108));
+        title.setText("Versteckte Apps");
+        title.setPadding(Ui.dp(24), Ui.dp(16), 0, Ui.dp(4));
+        title.setAccessibilityHeading(true);
+        title.setVisibility(GONE);
+        addView(title);
 
         FrameLayout middle = new FrameLayout(c);
         list = new ListView(c);
@@ -112,6 +135,14 @@ final class DrawerView extends LinearLayout {
                 list.setSelection(0);
             }
         });
+        // Bewusst ohne sichtbaren Hinweis: führt zu den versteckten Apps
+        search.setOnLongClickListener(v -> {
+            if (secret || search.length() > 0) return false; // mit Text: normales Einfügen/Markieren
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            hideKeyboard();
+            host.askHidden();
+            return true;
+        });
         search.setOnEditorActionListener((v, id, e) -> {
             if (e != null && e.getAction() != android.view.KeyEvent.ACTION_DOWN) return true;
             Apps.App best = rows.best();
@@ -125,11 +156,33 @@ final class DrawerView extends LinearLayout {
         build();
     }
 
+    /** Zeigt nach dem Fingerabdruck die versteckten Apps; endet beim Schliessen der App-Liste. */
+    void showSecret(List<Apps.App> hiddenApps, List<Apps.App> privateApps, Action a) {
+        secret = true;
+        hidden = hiddenApps;
+        priv = privateApps;
+        action = a;
+        title.setVisibility(VISIBLE);
+        build();
+    }
+
+    boolean isSecret() {
+        return secret;
+    }
+
     void refresh() {
         rows.notifyDataSetChanged();
     }
 
     void reset() {
+        if (secret) {
+            secret = false;
+            hidden = new ArrayList<>();
+            priv = new ArrayList<>();
+            action = null;
+            title.setVisibility(GONE);
+            build();
+        }
         if (search.length() > 0) search.setText("");
         search.clearFocus();
         hideKeyboard();
@@ -157,11 +210,19 @@ final class DrawerView extends LinearLayout {
         String q = Search.norm(search.getText().toString());
         List<String> index = new ArrayList<>();
         List<Integer> at = new ArrayList<>();
+        String none = "Keine App gefunden";
         if (!q.isEmpty()) {
+            List<Apps.App> from = new ArrayList<>(secret ? hidden : apps);
+            if (secret) from.addAll(priv);
             List<Apps.App> hits = new ArrayList<>();
-            for (Apps.App a : apps) if (Search.score(a.norm, q) != Search.NONE) hits.add(a);
+            for (Apps.App a : from) if (Search.score(a.norm, q) != Search.NONE) hits.add(a);
             Collections.sort(hits, (x, y) -> Search.score(x.norm, q) - Search.score(y.norm, q)); // stabil: sonst A–Z
             section(out, hits);
+        } else if (secret) {
+            section(out, hidden);
+            if (action != null) out.add(action);
+            section(out, priv);
+            none = "Noch keine App versteckt";
         } else if (byCategory) {
             for (int k = 0; k < Categories.NAMES.length; k++) {
                 List<Apps.App> in = new ArrayList<>();
@@ -185,7 +246,8 @@ final class DrawerView extends LinearLayout {
         }
         rows.set(out, !q.isEmpty());
         letters.set(index, at);
-        empty.setVisibility(out.isEmpty() && !q.isEmpty() ? VISIBLE : GONE);
+        empty.setText(none);
+        empty.setVisibility(out.isEmpty() && (secret || !q.isEmpty()) ? VISIBLE : GONE);
     }
 
     private static void section(List<Object> out, List<Apps.App> in) {
@@ -224,12 +286,12 @@ final class DrawerView extends LinearLayout {
 
         @Override
         public int getViewTypeCount() {
-            return 2;
+            return 3;
         }
 
         @Override
         public int getItemViewType(int i) {
-            return data.get(i) instanceof String ? 0 : 1;
+            return data.get(i) instanceof String ? 0 : data.get(i) instanceof Action ? 2 : 1;
         }
 
         @Override
@@ -255,6 +317,26 @@ final class DrawerView extends LinearLayout {
                 }
                 t.setText((String) o);
                 return t;
+            }
+            if (o instanceof Action) {
+                Action a = (Action) o;
+                LinearLayout l = (LinearLayout) old;
+                if (l == null) {
+                    l = new LinearLayout(getContext());
+                    l.setGravity(Gravity.CENTER_VERTICAL);
+                    l.setPadding(Ui.dp(10), Ui.dp(16), 0, Ui.dp(4));
+                    l.addView(Ui.text(getContext(), 16, Ui.text, Ui.flex(600, 100)), new LayoutParams(0, -2, 1));
+                    TextView b = Ui.text(getContext(), 14, Ui.onPrimaryC, Ui.flex(600, 100));
+                    b.setGravity(Gravity.CENTER);
+                    b.setPadding(Ui.dp(18), 0, Ui.dp(18), 0);
+                    b.setBackground(Ui.pressable(Ui.primaryC, 22));
+                    l.addView(b, new LayoutParams(-2, Ui.dp(48)));
+                }
+                ((TextView) l.getChildAt(0)).setText(a.title);
+                TextView b = (TextView) l.getChildAt(1);
+                b.setText(a.button);
+                b.setOnClickListener(v -> a.run.run());
+                return l;
             }
             LinearLayout row = (LinearLayout) old;
             if (row == null) {

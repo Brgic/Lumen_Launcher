@@ -6,7 +6,10 @@ import android.app.ActivityOptions;
 import android.app.role.RoleManager;
 import android.appwidget.AppWidgetProviderInfo;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.LauncherApps;
 import android.graphics.Insets;
 import android.graphics.Rect;
@@ -14,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.view.View;
@@ -27,7 +31,6 @@ import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -50,6 +53,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
     private FolderView folder;
     private WidgetPicker picker;
     private int insetTop, insetBottom;
+    private long privateAsked = -1; // Öffnen des Vertraulichen Profils angefordert
 
     private float progress;      // 0 = zu, 1 = App-Liste ganz offen
     private boolean open;
@@ -90,6 +94,13 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
 
         @Override
         public void onPackagesUnsuspended(String[] p, UserHandle u) {
+            soon();
+        }
+    };
+
+    private final BroadcastReceiver profiles = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
             soon();
         }
     };
@@ -141,12 +152,20 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
         setContentView(root);
 
         apps.service().registerCallback(changes, main);
+        IntentFilter f = new IntentFilter(Intent.ACTION_MANAGED_PROFILE_AVAILABLE);
+        f.addAction(Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE);
+        if (Build.VERSION.SDK_INT >= 35) {
+            f.addAction(Intent.ACTION_PROFILE_AVAILABLE);
+            f.addAction(Intent.ACTION_PROFILE_UNAVAILABLE);
+        }
+        registerReceiver(profiles, f); // nur geschützte System-Meldungen
         load();
     }
 
     @Override
     protected void onDestroy() {
         apps.service().unregisterCallback(changes);
+        unregisterReceiver(profiles);
         main.removeCallbacksAndMessages(null);
         worker.shutdownNow();
         super.onDestroy();
@@ -222,9 +241,10 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
                     Apps.App o = old.get(a.key);
                     if (o != null) a.icon = o.icon; // bis das neue Symbol da ist
                 }
-                apps.publish(l);
+                apps.publish(l, prefs);
                 fillGrid();
-                drawer.setApps(l);
+                drawer.setApps(apps.visible());
+                secretChanged();
             });
             apps.loadIcons(l, prefs);
             main.post(() -> {
@@ -262,24 +282,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
 
     /** Kacheln deinstallierter Apps entfernen. */
     private boolean prune(Grid g) {
-        boolean changed = false;
-        for (Iterator<Grid.Item> it = g.items.iterator(); it.hasNext(); ) {
-            Grid.Item i = it.next();
-            if (i.kind == Grid.APP && apps.find(i.ref) == null && apps.gone(i.ref)) {
-                it.remove();
-                changed = true;
-            }
-        }
-        for (Grid.Item i : new ArrayList<>(g.items)) {
-            if (i.kind != Grid.FOLDER) continue;
-            List<String> in = i.folderApps();
-            if (in.removeIf(k -> apps.find(k) == null && apps.gone(k))) {
-                g.setFolder(i, in);
-                changed = true;
-            }
-        }
-        if (changed) g.closeEmptyPages();
-        return changed;
+        return g.removeApps(k -> apps.find(k) == null && apps.gone(k));
     }
 
     private void save() {
@@ -367,6 +370,14 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
 
     @Override
     public void open(Apps.App a, View from) {
+        if (a.locked && !Gate.isOpen()) {
+            Gate.ask(this, a.label + " öffnen", () -> launch(a, from));
+            return;
+        }
+        launch(a, from);
+    }
+
+    private void launch(Apps.App a, View from) {
         drawer.hideKeyboard();
         int[] at = new int[2];
         from.getLocationOnScreen(at);
@@ -471,6 +482,10 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
     public void appMenu(Apps.App a, View v) {
         int[] at = new int[2];
         v.getLocationInWindow(at);
+        if (a.priv || a.hidden) {
+            secretMenu(a, v, at);
+            return;
+        }
         Menu m = new Menu(this, a.label).add("Auf die Startseite", () -> {
             Grid.Item i = home.grid().addApp(a.key, home.page());
             save();
@@ -486,7 +501,9 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
                 home.show(home.grid(), prefs.labels());
             });
         }
-        m.add("Kategorie ändern", () -> chooseCategory(a))
+        m.add("Kategorie ändern", () -> chooseCategory(a));
+        addLock(m, a);
+        m.add("Verstecken", () -> hide(a))
                 .add("App-Info", () -> apps.info(a))
                 .add("Deinstallieren …", () -> start(Apps.uninstall(a)));
         popup(m, v, at[0] + v.getWidth() / 2, at[1]);
@@ -498,7 +515,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
                 .setSingleChoiceItems(Categories.NAMES, a.category, (d, which) -> {
                     prefs.category(a.pkg, which);
                     for (Apps.App x : apps.all()) if (x.pkg.equals(a.pkg)) x.category = which;
-                    drawer.setApps(apps.all());
+                    drawer.setApps(apps.visible());
                     d.dismiss();
                 })
                 .setNegativeButton("Abbrechen", null)
@@ -594,7 +611,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
 
     @Override
     public void chooseApps(Grid.Item i) {
-        List<Apps.App> all = new ArrayList<>(apps.all());
+        List<Apps.App> all = apps.visible();
         List<String> now = i.folderApps();
         List<Apps.App> inside = new ArrayList<>();
         for (String k : now) inside.add(apps.find(k));
@@ -633,7 +650,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
 
     private void pickWidget() {
         closeOverlay();
-        picker = new WidgetPicker(this, widgets, worker, info -> {
+        picker = new WidgetPicker(this, widgets.available(apps, prefs), worker, info -> {
             closePicker();
             widgets.add(info);
         }, this::closePicker);
@@ -681,5 +698,94 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
     String spanText(AppWidgetProviderInfo info) {
         int[] s = widgets.span(info, home.cellSize());
         return String.format(Locale.ROOT, "%d × %d", Math.min(s[0], home.grid().cols), Math.min(s[1], home.grid().rows));
+    }
+
+    // ------------------------------------------------------------ Sperren und Verstecken
+
+    private void addLock(Menu m, Apps.App a) {
+        if (a.locked) {
+            // Aufheben nur mit Fingerabdruck, sonst wäre die Sperre wertlos
+            m.add("Sperre aufheben", () -> Gate.unlessOpen(this, "Sperre aufheben", () -> setLocked(a, false)));
+        } else {
+            m.add("Mit Fingerabdruck sperren", () -> {
+                if (Gate.available(this)) setLocked(a, true);
+            });
+        }
+    }
+
+    private void setLocked(Apps.App a, boolean on) {
+        apps.setLocked(a, on, prefs);
+        home.rebind();
+        drawer.refresh();
+    }
+
+    private void hide(Apps.App a) {
+        if (!Gate.available(this)) return;
+        new Dialogs(this)
+                .setTitle(a.label + " verstecken?")
+                .setMessage("Die App verschwindet aus App-Liste, Suche, Startseite und Ordnern. Installiert bleibt sie.\n\n"
+                        + "So findest du sie wieder: in der App-Liste lange auf das Suchfeld drücken.")
+                .setPositiveButton("Verstecken", (d, w) -> {
+                    apps.setHidden(a, true, prefs);
+                    closeFolder();
+                    home.grid().removeApps(k -> {
+                        Apps.App x = apps.find(k);
+                        return x != null && x.hidden;
+                    });
+                    rebuild();
+                    drawer.setApps(apps.visible());
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    private void secretMenu(Apps.App a, View v, int[] at) {
+        Menu m = new Menu(this, a.label);
+        if (!a.priv) {
+            m.add("Nicht mehr verstecken", () -> {
+                apps.setHidden(a, false, prefs);
+                drawer.setApps(apps.visible());
+                reveal();
+            });
+            addLock(m, a);
+        }
+        m.add("App-Info", () -> apps.info(a)).add("Deinstallieren …", () -> start(Apps.uninstall(a)));
+        popup(m, v, at[0] + v.getWidth() / 2, at[1]);
+    }
+
+    /** Fragt immer, auch wenn gesperrte Apps gerade offen sind. */
+    @Override
+    public void askHidden() {
+        if (Gate.available(this)) Gate.ask(this, "Entsperren", this::reveal);
+    }
+
+    private void reveal() {
+        DrawerView.Action a = null;
+        switch (apps.privateState()) {
+            case Apps.PRIVATE_NONE:
+                if (isDefault()) a = new DrawerView.Action("Vertrauliches Profil", "Einrichten",
+                        () -> start(new Intent(Settings.ACTION_SECURITY_SETTINGS)));
+                break;
+            case Apps.PRIVATE_LOCKED:
+                a = new DrawerView.Action("Vertrauliches Profil", "Öffnen", () -> {
+                    privateAsked = SystemClock.elapsedRealtime();
+                    apps.lockPrivate(false);
+                });
+                break;
+            case Apps.PRIVATE_OPEN:
+                a = new DrawerView.Action("Vertrauliches Profil", "Sperren", () -> apps.lockPrivate(true));
+                break;
+        }
+        drawer.showSecret(apps.secret(false), apps.secret(true), a);
+        slide(true, true);
+    }
+
+    /** App-Liste neu geladen: offene Ansicht der versteckten Apps nachführen. */
+    private void secretChanged() {
+        boolean asked = privateAsked >= 0 && SystemClock.elapsedRealtime() - privateAsked < 60_000
+                && apps.privateState() == Apps.PRIVATE_OPEN;
+        if (asked) privateAsked = -1;
+        // Die PIN-Abfrage von Android kann die Liste geschlossen haben: danach dorthin zurück
+        if (drawer.isSecret() || asked) reveal();
     }
 }

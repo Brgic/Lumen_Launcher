@@ -50,7 +50,7 @@ final class TileView extends View {
     void bind(Apps.App a) {
         app = a;
         cutWidth = -1;
-        setContentDescription(a == null ? null : a.label);
+        setContentDescription(a == null ? null : a.locked ? a.label + ", gesperrt" : a.label);
         invalidate();
     }
 
@@ -95,6 +95,7 @@ final class TileView extends View {
         } else if (isFolder) {
             drawFolder(c, w / 2f, y + is / 2f, is * 1.2f);
         }
+        if (app != null && app.locked) drawLock(c, w / 2f + is * 0.62f, y + is * 0.06f);
         if (picture) y += is + gap;
         if (text) {
             int room = w - Ui.dp(10);
@@ -104,6 +105,17 @@ final class TileView extends View {
             }
             c.drawText(cut, 0, cut.length(), w / 2f, y - tp.ascent(), tp);
         }
+    }
+
+    /** Kleines Schloss oben rechts am Symbol gesperrter Apps. */
+    private void drawLock(Canvas c, float x, float y) {
+        float s = Ui.dp(4);
+        back.setColor(Ui.primary);
+        c.drawRoundRect(x - s, y, x + s, y + s * 1.6f, s * 0.4f, s * 0.4f, back);
+        back.setStyle(Paint.Style.STROKE);
+        back.setStrokeWidth(s * 0.4f);
+        c.drawArc(x - s * 0.6f, y - s * 0.9f, x + s * 0.6f, y + s * 0.7f, 180, 180, false, back);
+        back.setStyle(Paint.Style.FILL);
     }
 
     /** Vorschau der ersten vier Apps auf einer kleinen hellen Fläche. */

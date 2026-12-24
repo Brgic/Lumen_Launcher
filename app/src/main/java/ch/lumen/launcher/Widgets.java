@@ -59,13 +59,13 @@ final class Widgets {
         }
     }
 
-    List<AppWidgetProviderInfo> available() {
+    List<AppWidgetProviderInfo> available(Apps apps, Prefs prefs) {
         List<AppWidgetProviderInfo> out = new ArrayList<>();
         for (UserHandle u : act.getSystemService(UserManager.class).getUserProfiles()) {
             for (AppWidgetProviderInfo i : mgr.getInstalledProvidersForProfile(u)) {
                 boolean home = (i.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0;
                 boolean hidden = (i.widgetFeatures & AppWidgetProviderInfo.WIDGET_FEATURE_HIDE_FROM_PICKER) != 0;
-                if (home && !hidden) out.add(i);
+                if (home && !hidden && !apps.isSecret(i.provider.getPackageName(), u, prefs)) out.add(i);
             }
         }
         return out;
