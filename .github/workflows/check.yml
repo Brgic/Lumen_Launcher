@@ -12,14 +12,14 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Kompilieren und testen
-        run: ./gradlew processReleaseManifest compileReleaseJavaWithJavac testReleaseUnitTest lintRelease --no-daemon
+        run: ./gradlew processReleaseManifest compileReleaseJavaWithJavac testReleaseUnitTest lintRelease minifyReleaseWithR8 --no-daemon
       - name: Keine Internet-Berechtigung
         run: |
           M=$(find app/build/intermediates/merged_manifest* -name AndroidManifest.xml)

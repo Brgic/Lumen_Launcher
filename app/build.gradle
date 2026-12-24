@@ -10,12 +10,28 @@ android {
         applicationId 'ch.lumen.launcher'
         minSdk 29
         targetSdk 35
-        versionCode 1
+        versionCode((System.getenv('LUMEN_BUILD') ?: '1').toInteger())
         versionName '0.1'
+    }
+
+    // Der Schlüssel liegt nur als GitHub-Secret vor, nie im Repo. Ohne ihn entsteht eine unsignierte APK.
+    // Das Passwort ist kein Geheimnis: Geheim ist die Schlüsseldatei selbst.
+    def keyFile = System.getenv('LUMEN_KEY_FILE')
+    signingConfigs {
+        lumen {
+            if (keyFile) {
+                storeFile file(keyFile)
+                storeType 'PKCS12'
+                storePassword 'lumenlauncher'
+                keyAlias 'lumen'
+                keyPassword 'lumenlauncher'
+            }
+        }
     }
 
     buildTypes {
         release {
+            if (keyFile) signingConfig signingConfigs.lumen
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')

@@ -1,0 +1,67 @@
+name: APK bauen
+
+# Läuft nur, wenn man es von Hand startet.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write # für das Release mit der APK
+
+env:
+  # SHA-256 des Zertifikats (öffentlich). Passt der eingetragene Schlüssel nicht dazu, bricht der Bau ab.
+  CERT: 482e6ca29dc43873534cf483aa1f23083bd676a222cbc3e73a2d9db20cb7b9a7
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Testen
+        run: ./gradlew testReleaseUnitTest --no-daemon
+
+      - name: APK bauen und signieren
+        env:
+          LUMEN_KEY: ${{ secrets.LUMEN_KEY }}
+          LUMEN_KEY_FILE: ${{ runner.temp }}/lumen.p12
+          LUMEN_BUILD: ${{ github.run_number }}
+        run: |
+          if [ -z "$LUMEN_KEY" ]; then
+            echo "::error::Das Secret LUMEN_KEY fehlt (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+          trap 'rm -f "$LUMEN_KEY_FILE"' EXIT
+          printf '%s' "$LUMEN_KEY" | base64 -di > "$LUMEN_KEY_FILE" || true
+          GOT=$(keytool -exportcert -keystore "$LUMEN_KEY_FILE" -storepass lumenlauncher -alias lumen 2>/dev/null | sha256sum | cut -d' ' -f1)
+          if [ "$GOT" != "$CERT" ]; then
+            echo "::error::LUMEN_KEY ist unvollständig oder ein anderer Schlüssel"
+            exit 1
+          fi
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk LumenLauncher.apk
+
+      - name: Signatur und Berechtigungen der fertigen APK prüfen
+        run: |
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$TOOLS/apksigner" verify --print-certs LumenLauncher.apk | tee certs.txt
+          grep -q "$CERT" certs.txt
+          "$TOOLS/aapt2" dump permissions LumenLauncher.apk | tee rechte.txt
+          test -s rechte.txt
+          if grep -q "android.permission.INTERNET'" rechte.txt; then
+            echo "::error::Internet-Berechtigung gefunden"
+            exit 1
+          fi
+
+      - name: Als Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(grep -m1 versionName app/build.gradle | cut -d"'" -f2)
+          gh release create "v$V-${{ github.run_number }}" LumenLauncher.apk --target "$GITHUB_SHA" --latest \
+            --title "Lumen Launcher $V (Build ${{ github.run_number }})" \
+            --notes "SHA-256 der APK: $(sha256sum LumenLauncher.apk | cut -d' ' -f1)"
