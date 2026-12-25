@@ -39,6 +39,11 @@ Ruhiger Android-Startbildschirm mit Fokus auf Privatsphäre. Schwester von Lumen
 - Einspielen deckt nie eine versteckte App auf und hebt keine Sperre auf
 - Einzelne Apps können ihr buntes Original-Symbol behalten
 
+**Geplant für ein späteres Update**
+
+- Kalender-Symbol mit dem heutigen Datum (Samsung zeigt sonst immer „31“)
+- App-Namen auf den Kacheln zweizeilig, damit sie bei 5 oder 6 Spalten nicht abgeschnitten werden
+
 ## Technik
 
 Java ohne Abhängigkeiten, ab Android 10. Die Logik (`Grid`, `Search`, `Categories`, `Mono`) kommt ohne Android aus und ist getestet:
