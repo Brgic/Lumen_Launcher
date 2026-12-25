@@ -16,21 +16,46 @@ final class Mono {
     static int[] shape(int[] full, int[] back, int size) {
         int n = full.length;
         int[] out = new int[n];
+        // Durchsichtiger „Hintergrund“ (z. B. Samsung): Das Symbol ist schon fertig zusammengesetzt
+        if (back != null && opaque(back) < n * 0.5) back = null;
         if (back == null) {
-            int opaque = 0;
-            for (int p : full) if ((p >>> 24) > 128) opaque++;
-            // Freigestelltes Symbol: Der Umriss selbst trägt die Form
-            if (opaque < n * 0.5) {
-                for (int i = 0; i < n; i++) out[i] = full[i] >>> 24;
-                return usable(out) ? out : null;
-            }
+            int[] outline = new int[n];
+            for (int i = 0; i < n; i++) outline[i] = full[i] >>> 24;
+            if (!isPlate(full, size)) return usable(outline) ? outline : null; // freigestellt: Umriss ist die Form
+            int[] inner = difference(full, null, out);
+            return inner != null ? inner : usable(outline) ? outline : null;
         }
+        return difference(full, back, out);
+    }
+
+    private static int opaque(int[] px) {
+        int c = 0;
+        for (int p : px) if ((p >>> 24) > 128) c++;
+        return c;
+    }
+
+    /** Füllt das Symbol seinen Rahmen fast ganz, also Quadrat, Kreis oder abgerundete Platte? */
+    private static boolean isPlate(int[] full, int size) {
+        int l = size, t = size, r = -1, b = -1;
+        for (int i = 0; i < full.length; i++) {
+            if ((full[i] >>> 24) <= 128) continue;
+            l = Math.min(l, i % size);
+            r = Math.max(r, i % size);
+            t = Math.min(t, i / size);
+            b = Math.max(b, i / size);
+        }
+        return r >= 0 && opaque(full) > 0.72 * (r - l + 1) * (b - t + 1);
+    }
+
+    /** Was sich vom Hintergrund abhebt; ohne Hintergrundebene zählt die häufigste Farbe der Platte. */
+    private static int[] difference(int[] full, int[] back, int[] out) {
+        int n = full.length;
         int solid = back == null ? dominant(full) : 0;
         float max = 0;
         float[] d = new float[n];
         for (int i = 0; i < n; i++) {
             int a = full[i] >>> 24;
-            if (a < 8) continue;
+            if (a < (back == null ? 128 : 8)) continue; // bei Platten keine Schatten mitnehmen
             d[i] = distance(full[i], back != null ? back[i] : solid) * a / 255f;
             max = Math.max(max, d[i]);
         }

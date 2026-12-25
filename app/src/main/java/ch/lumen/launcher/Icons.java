@@ -26,6 +26,10 @@ final class Icons {
         this.style = style;
     }
 
+    boolean isMono() {
+        return style != Prefs.ICON_COLOR;
+    }
+
     Drawable make(Drawable d, boolean original) {
         if (d == null) return null;
         if (original || style == Prefs.ICON_COLOR) {

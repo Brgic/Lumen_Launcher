@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
 import android.content.pm.LauncherUserInfo;
@@ -197,11 +198,29 @@ final class Apps {
             LauncherActivityInfo i = infos.get(a.key);
             if (i == null) continue;
             try {
-                a.icon = maker.make(i.getIcon(dpi), original.contains(a.id));
+                a.icon = icon(maker, i, dpi, original.contains(a.id));
             } catch (RuntimeException | OutOfMemoryError ignored) {
                 // Defektes Symbol: Kachel zeigt dann nur den Namen
             }
         }
+    }
+
+    private Drawable icon(Icons maker, LauncherActivityInfo i, int dpi, boolean original) {
+        if (!original && maker.isMono()) {
+            // Direkt aus der App lesen: Manche Hersteller liefern sonst ein fertig verziertes Bild ohne Ebenen
+            try {
+                ActivityInfo ai = Build.VERSION.SDK_INT >= 31 ? i.getActivityInfo()
+                        : pm.getActivityInfo(i.getComponentName(), 0);
+                int id = ai.getIconResource();
+                if (id != 0) {
+                    Drawable d = pm.getResourcesForApplication(i.getApplicationInfo()).getDrawableForDensity(id, dpi, null);
+                    if (d != null) return maker.make(d, false);
+                }
+            } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+                // weiter mit dem Symbol vom System
+            }
+        }
+        return maker.make(i.getIcon(dpi), original);
     }
 
     /** Übernimmt eine geladene Liste (Hauptthread). */

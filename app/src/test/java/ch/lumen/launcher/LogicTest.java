@@ -276,6 +276,28 @@ public class LogicTest {
         assertEquals(back.save(), Grid.parse(back.save()).save());
     }
 
+    /** Wie auf Samsung: durchsichtiger Hintergrund, vorne eine fertige Platte mit Schatten und Zeichen. */
+    @Test
+    public void monoLooksInsideBakedPlates() {
+        int[][] colors = {{0xFFFFFFFF, 0xFF4285F4}, {0xFF25D366, 0xFFFFFFFF}, {0xFF202020, 0xFFFFFFFF}};
+        for (int[] c : colors) for (int half : new int[]{31, 22}) for (boolean layered : new boolean[]{true, false}) {
+            int[] px = new int[64 * 64];
+            for (int i = 0; i < px.length; i++) {
+                double x = Math.abs(i % 64 - 31.5) / half, y = Math.abs(i / 64 - 31.5) / half;
+                double r = Math.pow(x, 5) + Math.pow(y, 5);
+                if (r <= 1) px[i] = c[0];
+                else if (x <= 1 && y <= 1) px[i] = 0x40000000;
+                if (x < 0.4 && y < 0.4) px[i] = c[1];
+            }
+            int[] m = Mono.shape(px, layered ? new int[64 * 64] : null, 64);
+            assertNotNull(m);
+            assertEquals(255, m[32 * 64 + 32]);          // Zeichen
+            assertEquals(0, m[32 * 64 + 32 - half + 3]); // Platte
+            int[] b = Mono.bounds(m, 64);
+            assertTrue(b[2] - b[0] < half);              // Schatten und Ecken zählen nicht
+        }
+    }
+
     @Test
     public void damagedDataIsSkipped() {
         Grid g = Grid.parse("1\nMüll\n0 0 0 0 1 1 a\n0 0 0 0 1 1 doppelt\n0 0 9 0 1 1 daneben\n0 -5 0 0 1 1 x\n0 0 a b c d e\n7 0 1 1 1 1 z\n");
