@@ -43,6 +43,7 @@ Ruhiger Android-Startbildschirm mit Fokus auf Privatsphäre. Schwester von Lumen
 
 - Kalender-Symbol mit dem heutigen Datum (Samsung zeigt sonst immer „31“)
 - App-Namen auf den Kacheln zweizeilig, damit sie bei 5 oder 6 Spalten nicht abgeschnitten werden
+- App-Liste: zuoberst eine Reihe mit den zuletzt geöffneten Apps (nur lokal gemerkt, versteckte Apps erscheinen dort nie)
 
 ## Technik
 
