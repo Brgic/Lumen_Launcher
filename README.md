@@ -44,11 +44,13 @@ Lumen verlangt nur drei Berechtigungen:
 - Mehrere Seiten mit Kacheln, Uhr und fester Leiste
 - Raster einstellbar: 3–6 Spalten, 4–8 Zeilen, 3–6 Plätze in der Leiste
 - Ordner und Widgets
+- Einfarbige Symbole, beim Kalender mit dem heutigen Datum
 - Akzentfarbe, Symbolstil und abgedunkeltes Hintergrundbild
 
 **App-Liste**
 
 - Hochwischen, sortiert nach A–Z oder Kategorien
+- Zuoberst die zuletzt geöffneten Apps: nur lokal gemerkt, ohne versteckte Apps, abschaltbar
 - Suche in Daumennähe, die Tippfehler verzeiht
 
 **Schutz**
@@ -87,12 +89,6 @@ Updates werden einfach darüber installiert, die Anordnung bleibt. Zurück zum a
 | Widget-Grösse ändern | Lange auf das Widget drücken |
 | App sperren, verstecken, Original-Symbol | In der App-Liste lange auf die App drücken |
 | Versteckte Apps öffnen | In der App-Liste lange auf das leere Suchfeld drücken |
-
-## Geplant
-
-- Kalender-Symbol mit dem heutigen Datum (Samsung zeigt sonst immer „31“)
-- App-Namen auf den Kacheln zweizeilig, damit sie bei 5 oder 6 Spalten nicht abgeschnitten werden
-- App-Liste: zuoberst eine Reihe mit den zuletzt geöffneten Apps (nur lokal gemerkt, versteckte Apps erscheinen dort nie)
 
 ## Für Entwickler
 

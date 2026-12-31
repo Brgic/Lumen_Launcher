@@ -29,6 +29,7 @@ import android.widget.FrameLayout;
 import android.widget.PopupWindow;
 import android.widget.Toast;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -59,7 +60,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
     private float progress;      // 0 = zu, 1 = App-Liste ganz offen
     private boolean open;
     private ValueAnimator anim;
-    private int loadSeq;
+    private int loadSeq, iconDay;
     private boolean gridReady;
 
     private final LauncherApps.Callback changes = new LauncherApps.Callback() {
@@ -155,6 +156,8 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
         apps.service().registerCallback(changes, main);
         IntentFilter f = new IntentFilter(Intent.ACTION_MANAGED_PROFILE_AVAILABLE);
         f.addAction(Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE);
+        f.addAction(Intent.ACTION_DATE_CHANGED); // Kalender-Symbol mit dem neuen Tag
+        f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         if (Build.VERSION.SDK_INT >= 35) {
             f.addAction(Intent.ACTION_PROFILE_AVAILABLE);
             f.addAction(Intent.ACTION_PROFILE_UNAVAILABLE);
@@ -192,6 +195,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
             return;
         }
         home.refreshClock();
+        if (iconDay != LocalDate.now().getDayOfMonth()) load(); // falls der Datumswechsel verpasst wurde
     }
 
     @Override
@@ -201,6 +205,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
         dismissPopup();
         closeFolder();
         slide(false, false); // nach dem Öffnen einer App wieder auf der Startseite landen
+        drawerApps(); // Reihe der zuletzt geöffneten erst jetzt umsortieren, nicht unter dem Finger
     }
 
     /** Home-Taste, während der Launcher schon vorne ist. */
@@ -232,6 +237,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
 
     private void load() {
         int seq = ++loadSeq;
+        iconDay = LocalDate.now().getDayOfMonth();
         worker.execute(() -> {
             List<Apps.App> l = apps.load(prefs);
             main.post(() -> {
@@ -244,7 +250,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
                 }
                 apps.publish(l, prefs);
                 fillGrid();
-                drawer.setApps(apps.visible());
+                drawerApps();
                 secretChanged();
             });
             apps.loadIcons(l, prefs);
@@ -255,6 +261,15 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
                 if (folder != null) folder.refresh();
             });
         });
+    }
+
+    private void drawerApps() {
+        List<Apps.App> recent = new ArrayList<>();
+        for (String k : prefs.recent()) {
+            Apps.App a = apps.find(k);
+            if (a != null && !a.hidden && !a.priv && !recent.contains(a)) recent.add(a);
+        }
+        drawer.setApps(apps.visible(), recent);
     }
 
     private void fillGrid() {
@@ -390,6 +405,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
         Rect r = new Rect(at[0], at[1], at[0] + from.getWidth(), at[1] + from.getHeight());
         Bundle opts = ActivityOptions.makeClipRevealAnimation(from, 0, 0, from.getWidth(), from.getHeight()).toBundle();
         apps.launch(a, r, opts);
+        if (!a.hidden && !a.priv) prefs.opened(a.key);
     }
 
     @Override
@@ -531,7 +547,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
                 .setSingleChoiceItems(Categories.NAMES, a.category, (d, which) -> {
                     prefs.category(a.pkg, which);
                     for (Apps.App x : apps.all()) if (x.pkg.equals(a.pkg)) x.category = which;
-                    drawer.setApps(apps.visible());
+                    drawerApps();
                     d.dismiss();
                 })
                 .setNegativeButton("Abbrechen", null)
@@ -743,13 +759,14 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
                         + "So findest du sie wieder: in der App-Liste lange auf das Suchfeld drücken.")
                 .setPositiveButton("Verstecken", (d, w) -> {
                     apps.setHidden(a, true, prefs);
+                    for (Apps.App x : apps.all()) if (x.hidden) prefs.forget(x.key);
                     closeFolder();
                     home.grid().removeApps(k -> {
                         Apps.App x = apps.find(k);
                         return x != null && x.hidden;
                     });
                     rebuild();
-                    drawer.setApps(apps.visible());
+                    drawerApps();
                 })
                 .setNegativeButton("Abbrechen", null)
                 .show();
@@ -760,7 +777,7 @@ public final class MainActivity extends Activity implements HomeView.Host, Drawe
         if (!a.priv) {
             m.add("Nicht mehr verstecken", () -> {
                 apps.setHidden(a, false, prefs);
-                drawer.setApps(apps.visible());
+                drawerApps();
                 reveal();
             });
             addLock(m, a);

@@ -5,6 +5,10 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.Rect;
 import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
@@ -75,6 +79,29 @@ final class Icons {
         int iw = (int) Math.round(w * k), ih = (int) Math.round(h * k);
         bd.setBounds((OUT - iw) / 2, (OUT - ih) / 2, (OUT + iw) / 2, (OUT + ih) / 2);
         bd.draw(new Canvas(out));
+        return new BitmapDrawable(ctx.getResources(), out);
+    }
+
+    /** Kalenderblatt mit ausgestanztem Tag. */
+    Drawable calendar(int day) {
+        Bitmap out = Bitmap.createBitmap(OUT, OUT, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(style == Prefs.ICON_ACCENT ? Ui.primary : Ui.text);
+        float s = OUT, l = s * 0.07f, r = s * 0.93f;
+        c.drawRoundRect(l, s * 0.12f, r, s * 0.98f, s * 0.15f, s * 0.15f, p);
+        for (float x : new float[]{0.3f, 0.7f}) { // Ringe
+            c.drawRoundRect(s * (x - 0.045f), s * 0.02f, s * (x + 0.045f), s * 0.2f, s * 0.045f, s * 0.045f, p);
+        }
+        p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+        c.drawRect(l, s * 0.29f, r, s * 0.345f, p);
+        p.setTypeface(Ui.flex(750, 100));
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setTextSize(s * 0.54f);
+        String t = String.valueOf(day);
+        Rect b = new Rect();
+        p.getTextBounds(t, 0, t.length(), b);
+        c.drawText(t, s / 2f, s * 0.665f - b.exactCenterY(), p);
         return new BitmapDrawable(ctx.getResources(), out);
     }
 

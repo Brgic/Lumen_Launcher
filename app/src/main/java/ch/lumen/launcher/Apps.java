@@ -26,9 +26,12 @@ import android.provider.Telephony;
 import android.widget.Toast;
 
 import java.text.Collator;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -205,8 +208,16 @@ final class Apps {
         }
     }
 
+    /** Kalender-Apps, deren Symbol ein Datum zeigt; sie bekommen eines mit dem heutigen Tag. */
+    private static final Set<String> CALENDARS = new HashSet<>(Arrays.asList("com.google.android.calendar", "com.samsung.android.calendar",
+            "com.android.calendar", "ws.xsoh.etar", "org.fossify.calendar", "com.simplemobiletools.calendar",
+            "com.simplemobiletools.calendar.pro"));
+
     private Drawable icon(Icons maker, LauncherActivityInfo i, int dpi, boolean original) {
         if (!original && maker.isMono()) {
+            if (CALENDARS.contains(i.getComponentName().getPackageName())) {
+                return maker.calendar(LocalDate.now().getDayOfMonth());
+            }
             // Direkt aus der App lesen: Manche Hersteller liefern sonst ein fertig verziertes Bild ohne Ebenen
             try {
                 ActivityInfo ai = Build.VERSION.SDK_INT >= 31 ? i.getActivityInfo()

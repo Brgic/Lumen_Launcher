@@ -299,6 +299,20 @@ public class LogicTest {
     }
 
     @Test
+    public void recentApps() {
+        String s = "";
+        for (int i = 0; i < 30; i++) s = Recent.opened(s, "app" + i);
+        assertEquals(Recent.KEEP, Recent.parse(s).size());
+        assertEquals("app29", Recent.parse(s).get(0));
+        s = Recent.opened(s, "app20");
+        assertEquals("app20", Recent.parse(s).get(0));
+        assertEquals(Recent.KEEP, Recent.parse(s).size());
+        s = Recent.without(s, "app20");
+        assertFalse(Recent.parse(s).contains("app20"));
+        assertEquals(0, Recent.parse(Recent.without("a", "a")).size());
+    }
+
+    @Test
     public void damagedDataIsSkipped() {
         Grid g = Grid.parse("1\nMüll\n0 0 0 0 1 1 a\n0 0 0 0 1 1 doppelt\n0 0 9 0 1 1 daneben\n0 -5 0 0 1 1 x\n0 0 a b c d e\n7 0 1 1 1 1 z\n");
         assertEquals(1, g.items.size());

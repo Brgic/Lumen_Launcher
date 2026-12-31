@@ -4,12 +4,15 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
+import android.text.Layout;
+import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.View;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 /** Eine Kachel: dunkle Fläche, einfarbiges Symbol, Name. In der Leiste ohne Fläche und Name. */
 final class TileView extends View {
@@ -22,8 +25,9 @@ final class TileView extends View {
     private String folder;
     private List<Apps.App> inside = Collections.emptyList();
     private final Paint back = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private CharSequence cut = "";
-    private int cutWidth = -1;
+    private Layout name;
+    private int nameWidth = -1, nameLines;
+    private final float fullSize = Ui.dp(Ui.sp(12));
     private boolean lit;
 
     TileView(Context c, int style, boolean label) {
@@ -31,8 +35,8 @@ final class TileView extends View {
         this.style = style;
         this.label = label && style != DOCK;
         tp.setTypeface(Ui.REGULAR); // Systemschrift: Roboto Flex fehlen č, ć, đ, š, ž
-        tp.setTextAlign(Paint.Align.CENTER);
-        tp.setTextSize(Ui.dp(Ui.sp(12)));
+        tp.setTextSize(fullSize);
+        tp.setTextLocale(Locale.getDefault()); // für die Silbentrennung
         tp.setColor(Ui.textDim);
         int fill = style == HOME ? Ui.withAlpha(Ui.card, 0xD9) : 0;
         setBackground(Ui.pressable(fill, 22));
@@ -49,7 +53,7 @@ final class TileView extends View {
 
     void bind(Apps.App a) {
         app = a;
-        cutWidth = -1;
+        nameWidth = -1;
         setContentDescription(a == null ? null : a.locked ? a.label + ", gesperrt" : a.label);
         invalidate();
     }
@@ -57,7 +61,7 @@ final class TileView extends View {
     void bindFolder(String name, List<Apps.App> apps) {
         folder = name;
         inside = apps;
-        cutWidth = -1;
+        nameWidth = -1;
         setContentDescription("Ordner " + name + ", " + apps.size() + " Apps");
         invalidate();
     }
@@ -85,9 +89,13 @@ final class TileView extends View {
         boolean picture = isFolder || icon != null;
         boolean text = label || !picture;
         int is = Math.min(Ui.dp(style == DOCK ? 30 : 32), (int) (Math.min(w, h) * 0.6f));
+        tp.setTextSize(fullSize);
         float line = tp.descent() - tp.ascent();
         int gap = Ui.dp(8);
-        float block = (picture ? is : 0) + (text ? line : 0) + (picture && text ? gap : 0);
+        // Reicht die Höhe, bekommt jeder Name Platz für zwei Zeilen. Die Symbole sitzen dabei immer gleich
+        // hoch, egal ob der Name eine oder zwei braucht, sonst wirkt die Reihe unruhig.
+        boolean two = text && (picture ? is + gap : 0) + 2 * line + Ui.dp(6) <= h;
+        float block = (picture ? is : 0) + (text ? line * (two ? 1.5f : 1) : 0) + (picture && text ? gap : 0);
         float y = (h - block) / 2f;
         if (icon != null) {
             icon.setBounds((w - is) / 2, (int) y, (w - is) / 2 + is, (int) y + is);
@@ -98,13 +106,35 @@ final class TileView extends View {
         if (app != null && app.locked) drawLock(c, w / 2f + is * 0.62f, y + is * 0.06f);
         if (picture) y += is + gap;
         if (text) {
-            int room = w - Ui.dp(10);
-            if (cutWidth != room) {
-                cut = TextUtils.ellipsize(isFolder ? folder : app.label, tp, room, TextUtils.TruncateAt.END);
-                cutWidth = room;
+            int room = Math.max(1, w - Ui.dp(10)), lines = two ? 2 : 1;
+            if (nameWidth != room || nameLines != lines) {
+                name = layout(isFolder ? folder : app.label, room, lines);
+                nameWidth = room;
+                nameLines = lines;
             }
-            c.drawText(cut, 0, cut.length(), w / 2f, y - tp.ascent(), tp);
+            tp.setTextSize(nameSize);
+            c.save();
+            c.translate((w - room) / 2f, y);
+            name.draw(c);
+            c.restore();
         }
+    }
+
+    private float nameSize;
+
+    private Layout layout(String s, int room, int lines) {
+        // Fehlt nur wenig, lieber etwas kleiner in einer Zeile als mitten im Wort getrennt
+        float wide = tp.measureText(s);
+        nameSize = wide > room && wide * 0.88f <= room ? fullSize * room / wide * 0.995f : fullSize;
+        tp.setTextSize(nameSize);
+        return StaticLayout.Builder.obtain(s, 0, s.length(), tp, room)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setIncludePad(false)
+                .setMaxLines(lines)
+                .setEllipsize(TextUtils.TruncateAt.END)
+                .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
+                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_FULL)
+                .build();
     }
 
     /** Kleines Schloss oben rechts am Symbol gesperrter Apps. */

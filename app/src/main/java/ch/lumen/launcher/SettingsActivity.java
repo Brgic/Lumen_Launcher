@@ -111,6 +111,8 @@ public final class SettingsActivity extends Activity {
         section("App-Liste");
         choice("Sortierung", new String[]{"A–Z", "Kategorien"}, prefs.byCategory() ? 1 : 0,
                 v -> prefs.byCategory(v == 1));
+        toggle("Zuletzt geöffnete Apps", "Reihe zuoberst, nur auf diesem Gerät gemerkt. Aus: wird gelöscht",
+                prefs.recents(), prefs::recents);
         toggle("Tastatur gleich öffnen", "Beim Hochwischen sofort lostippen", prefs.keyboard(), prefs::keyboard);
 
         section("System");

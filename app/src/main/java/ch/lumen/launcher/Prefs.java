@@ -3,9 +3,11 @@ package ch.lumen.launcher;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -64,6 +66,20 @@ final class Prefs {
     boolean keyboard() { return sp.getBoolean("keyboard", false); }
     void keyboard(boolean v) { sp.edit().putBoolean("keyboard", v).apply(); }
 
+    /** Reihe der zuletzt geöffneten Apps in der App-Liste; ausgeschaltet wird auch nichts gemerkt. */
+    boolean recents() { return sp.getBoolean("recents", true); }
+    void recents(boolean v) {
+        SharedPreferences.Editor e = sp.edit().putBoolean("recents", v);
+        if (!v) e.remove("recent");
+        e.apply();
+    }
+
+    List<String> recent() { return recents() ? Recent.parse(sp.getString("recent", "")) : new ArrayList<>(); }
+    void opened(String key) {
+        if (recents()) sp.edit().putString("recent", Recent.opened(sp.getString("recent", ""), key)).apply();
+    }
+    void forget(String key) { sp.edit().putString("recent", Recent.without(sp.getString("recent", ""), key)).apply(); }
+
     /** null = erster Start. */
     String grid() { return sp.getString("grid", null); }
     void grid(String v) { sp.edit().putString("grid", v).apply(); }
@@ -91,7 +107,7 @@ final class Prefs {
 
     // ------------------------------------------------------------ Backup
 
-    private static final String[] FLAGS = {"labels", "wallpaper", "by_category", "keyboard"};
+    private static final String[] FLAGS = {"labels", "wallpaper", "by_category", "keyboard", "recents"};
 
     /** Ohne {@code secrets} verrät das Backup weder versteckte noch gesperrte Apps. */
     Map<String, String> export(boolean secrets) {
@@ -106,6 +122,7 @@ final class Prefs {
         m.put("wallpaper", String.valueOf(wallpaper()));
         m.put("by_category", String.valueOf(byCategory()));
         m.put("keyboard", String.valueOf(keyboard()));
+        m.put("recents", String.valueOf(recents())); // nur der Schalter, nie die Liste selbst
         Set<String> hidden = hidden(), original = original();
         Set<String> hiddenPkgs = new HashSet<>();
         for (String h : hidden) hiddenPkgs.add(h.substring(0, Math.max(0, h.lastIndexOf('#'))));
@@ -181,6 +198,7 @@ final class Prefs {
     /** Ändert sich, sobald etwas am Aussehen geändert wurde. */
     String look() {
         return accent() + "/" + icons() + "/" + labels() + "/" + wallpaper() + "/" + dim()
-                + "/" + sp.getInt("restored", 0) + "/" + cols() + "/" + rows() + "/" + dock() + "/" + byCategory();
+                + "/" + sp.getInt("restored", 0) + "/" + cols() + "/" + rows() + "/" + dock() + "/" + byCategory()
+                + "/" + recents();
     }
 }

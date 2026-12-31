@@ -59,7 +59,7 @@ final class DrawerView extends LinearLayout {
         }
     }
 
-    private List<Apps.App> apps = new ArrayList<>();
+    private List<Apps.App> apps = new ArrayList<>(), recent = new ArrayList<>();
     private boolean secret;       // versteckte Apps sind gerade offen
     private List<Apps.App> hidden = new ArrayList<>(), priv = new ArrayList<>();
     private Action action;
@@ -151,8 +151,10 @@ final class DrawerView extends LinearLayout {
         });
     }
 
-    void setApps(List<Apps.App> a) {
+    /** Beide Listen dürfen nur sichtbare Apps enthalten. */
+    void setApps(List<Apps.App> a, List<Apps.App> recentApps) {
         apps = a;
+        recent = recentApps.subList(0, Math.min(COLS, recentApps.size()));
         build();
     }
 
@@ -224,6 +226,7 @@ final class DrawerView extends LinearLayout {
             section(out, priv);
             none = "Noch keine App versteckt";
         } else if (byCategory) {
+            recent(out);
             for (int k = 0; k < Categories.NAMES.length; k++) {
                 List<Apps.App> in = new ArrayList<>();
                 for (Apps.App a : apps) if (a.category == k) in.add(a);
@@ -235,12 +238,15 @@ final class DrawerView extends LinearLayout {
             // Durchgehendes Raster; Zeichen und Zahlen zuoberst
             List<Apps.App> sorted = new ArrayList<>(apps);
             Collections.sort(sorted, (x, y) -> letter(x).compareTo(letter(y))); // stabil: „#“ vor „A“
+            recent(out);
+            if (!recent.isEmpty()) out.add("Alle Apps");
+            int first = out.size();
             section(out, sorted);
             for (int i = 0; i < sorted.size(); i++) {
                 String l = letter(sorted.get(i));
                 if (index.isEmpty() || !index.get(index.size() - 1).equals(l)) {
                     index.add(l);
-                    at.add(i / COLS);
+                    at.add(index.size() == 1 ? 0 : first + i / COLS); // erster Buchstabe: ganz nach oben
                 }
             }
         }
@@ -248,6 +254,12 @@ final class DrawerView extends LinearLayout {
         letters.set(index, at);
         empty.setText(none);
         empty.setVisibility(out.isEmpty() && (secret || !q.isEmpty()) ? VISIBLE : GONE);
+    }
+
+    private void recent(List<Object> out) {
+        if (recent.isEmpty()) return;
+        out.add("Zuletzt geöffnet");
+        section(out, recent);
     }
 
     private static void section(List<Object> out, List<Apps.App> in) {
