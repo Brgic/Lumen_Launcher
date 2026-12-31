@@ -15,6 +15,13 @@
 
 Dunkle Kacheln, einfarbige Symbole und nichts, was ablenkt. Lumen Launcher zeigt deine Apps und behält für sich, was du damit machst. Er gehört zur gleichen Familie wie Lumen TV, Lumen Drive und Lumen Keys.
 
+<p align="center">
+  <img src="docs/screenshots/startseite.png" width="31%" alt="Startseite mit Uhr, Kacheln und Leiste">
+  <img src="docs/screenshots/app-liste.png" width="31%" alt="App-Liste mit Suchfeld unten">
+  <img src="docs/screenshots/einstellungen.png" width="31%" alt="Einstellungen mit Akzentfarben und Symbolstil">
+</p>
+<p align="center"><sub>Die Apps auf den Bildern sind Platzhalter.</sub></p>
+
 ## Privatsphäre
 
 - **Kein Internet:** Die Berechtigung fehlt in der App ganz, der Launcher kann also selbst nichts senden. Jeder Push und jede fertige APK werden automatisch darauf geprüft.
@@ -99,4 +106,8 @@ Die APKs baut GitHub Actions. SHA-256 des Signatur-Zertifikats, zum Vergleichen 
 
     482e6ca29dc43873534cf483aa1f23083bd676a222cbc3e73a2d9db20cb7b9a7
 
-Schrift: Roboto Flex, [SIL Open Font License](app/src/main/assets/fonts/RobotoFlex-OFL.txt).
+## Lizenz
+
+Copyright © 2026 Brgic. Lumen Launcher ist freie Software unter der [GNU General Public License, Version 3](LICENSE). Du darfst ihn nutzen, ändern und weitergeben. Gibst du eine geänderte Version weiter, muss ihr Quellcode unter derselben Lizenz offen sein. Es gibt keine Garantie.
+
+Die Schrift Roboto Flex steht unter der [SIL Open Font License](app/src/main/assets/fonts/RobotoFlex-OFL.txt). Die Platzhalter-Symbole auf den Bildern stammen aus den Material Design Icons (Apache-Lizenz 2.0).
